@@ -2,6 +2,24 @@
 
 Current thread only. Prior sessions: `DECISIONS-archive.md`.
 
+## 2026-11-14 (4) — RESULT: version-display badge missing in prod — TAG_VERSION never baked
+
+User: no version badge in web. LOCAL web fine (verified: deploy-info mounts from
+feat.twc1.net, badge v1.0.25.0.0.32 — vite dev computes git-describe). PROD bundle
+(plist.twc1.net, inspected): ships TAG_VERSION '0.0.0.0' → version-display v4 is silent
+by design for dev versions → no badge. Backend /api/features row is correct (v4,
+feat.twc1.net). Root cause: config.ts comments promise "the deploy workflow's sed
+injects TAG_VERSION" — that old step is GONE from the current serf web-deploy workflow
+(just `npm install && npm run build`), and vite.config defined TAG_VERSION for DEV
+(`vite serve`) only, so prod builds had no version source. BACK_URL/FEAT_BACK_URL worked
+because they flow via web/.env + define in BOTH branches. Fix: single define for all
+modes — `import.meta.env.TAG_VERSION = process.env.TAG_VERSION ?? devTagVersion()` (env
+wins so CI can pin; else git describe — the build checkout has tags). Verified: dist
+bakes "1.0.25.0.0.32"; 71/71 + build ok. USER ACTION: redeploy plst@web. Related known
+limit still open: during a cold start /api/features 503s and its rejected promise is
+cached — the badge (and any non-bootstrap slot) needs one reload after first wake;
+fix = retry the config fetch on failure (follow-up if it bothers).
+
 ## 2026-11-14 (3) — RESULT: empty-screen crash fixed (FeatureSlot foreign data)
 
 User report: local web — wake replays worked, then blank screen +

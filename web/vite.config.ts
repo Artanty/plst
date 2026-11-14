@@ -47,18 +47,15 @@ function devTagVersion(): string {
 export default defineConfig(({ command, mode }) => ({
   plugins: [react()],
   // Dev and build bake the web/.env BACK_URL into the bundle (vitest emptied it above).
-  // TAG_VERSION is a DEV-only define: prod must ship exactly what CI seds into src/config.ts.
-  define:
-    command === 'serve' && mode !== 'test'
-      ? {
-          'import.meta.env.BACK_URL': JSON.stringify(process.env.BACK_URL ?? ''),
-          'import.meta.env.FEAT_BACK_URL': JSON.stringify(process.env.FEAT_BACK_URL ?? ''),
-          'import.meta.env.TAG_VERSION': JSON.stringify(devTagVersion()),
-        }
-      : {
-          'import.meta.env.BACK_URL': JSON.stringify(process.env.BACK_URL ?? ''),
-          'import.meta.env.FEAT_BACK_URL': JSON.stringify(process.env.FEAT_BACK_URL ?? ''),
-        },
+  // TAG_VERSION: an exported env var wins (CI can pin it), else the repo's git describe —
+  // the deploy workflow no longer seds src/config.ts (the old "Inject TAG_VERSION" step
+  // is gone), so without this a prod build ships '0.0.0.0' and version-display v4 stays
+  // silent by design (found live on plist.twc1.net, 2026-11-14).
+  define: {
+    'import.meta.env.BACK_URL': JSON.stringify(process.env.BACK_URL ?? ''),
+    'import.meta.env.FEAT_BACK_URL': JSON.stringify(process.env.FEAT_BACK_URL ?? ''),
+    'import.meta.env.TAG_VERSION': JSON.stringify(process.env.TAG_VERSION ?? devTagVersion()),
+  },
   server: {
     proxy: {
       // Fallback only: without BACK_URL the app talks same-origin ('' in config.ts), and
