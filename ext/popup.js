@@ -30,12 +30,16 @@
   const retryWaitInput = document.getElementById("retryWaitMs");
   const scrapeStatus = document.getElementById("scrapeStatus");
 
-  const DEFAULT_SERVER = "https://evidence-qulg.onrender.com";
+  // From the generated config.js (npm run build, .env → PLST_BACK_URL); the literal is the
+  // fallback so the source tree still runs without a build. ship.js keeps the same pair.
+  const DEFAULT_SERVER =
+    globalThis.PLST_EXT_CONFIG?.backUrl ?? "https://baltrams-delivery-39717.containers.snapdeploy.app";
   // One backend for everything the popup does, plus the local dev server. Two buttons rather than
   // typing: switching between them wrongly is the usual reason a scan "does nothing" (it went to a
   // server that was not the one with your library in it).
   const QUICK_SETS = [
-    { id: "setRender", label: "render (prod)", url: "https://evidence-qulg.onrender.com" },
+    { id: "setSnap", label: "snapdeploy (prod)", url: "https://baltrams-delivery-39717.containers.snapdeploy.app" },
+    { id: "setRender", label: "render (old)", url: "https://evidence-qulg.onrender.com" },
     { id: "setLocal", label: "local :3218", url: "http://localhost:3218" },
   ];
   // The backend's own /api/get-updates answers fast when it is awake (measured 0.3s) but a Render
@@ -99,6 +103,9 @@
     msg.textContent = s;
     plstLog.info("popup", "status", { text: s });
   };
+  // The version-display badge's version comes from the extension's own manifest at runtime —
+  // attrs must go through setAttribute (property assignment does not reflect to the element).
+  document.querySelector("deploy-info")?.setAttribute("version", chrome.runtime.getManifest().version);
   const show = (el, on) => el.classList.toggle("hidden", !on);
   const base = () => serverInput.value.trim().replace(/\/+$/, "") || DEFAULT_SERVER;
   const userId = () => {
@@ -108,11 +115,29 @@
 
   // Every network call goes through here, so a failure always has the URL, the status and the
   // body that came back. "It did nothing" is nearly always one of these four facts.
+  // The request rides the vendored feat http-gate: a 503 or a network error against a SLEEPING
+  // snapdeploy backend triggers ONE wake (featWakeUp, single-flight), parks the failed request,
+  // holds new ones, and retries once the backend answers — instead of hanging through the whole
+  // cold start with no feedback.
+  globalThis.FEAT_GATE_CONFIG = {
+    rules: [{ on: "ERROR", trigger: 503 }, { on: "NETWORK" }],
+    // target refreshed on every call() — the popup can be pointed at any server at runtime.
+    recovery: { target: DEFAULT_SERVER },
+    onState: (state) => {
+      if (state === "gate-recovering" || state === "waking") {
+        if (serverStatus) serverStatus.textContent = `⏳ ${base()} is asleep — waking it, this can take ~3 min…`;
+      }
+    },
+  };
+  const gatedFetch = (url, init) =>
+    globalThis.featGate?.request(url, init) ?? fetch(url, init);
+
   const call = async (url, init) => {
     const started = Date.now();
     let res;
+    globalThis.FEAT_GATE_CONFIG.recovery.target = base();
     try {
-      res = await fetch(url, init);
+      res = await gatedFetch(url, init);
     } catch (e) {
       // A network-level throw (DNS, refused connection, blocked by permissions) never produces a
       // status, so log the cause explicitly — this is the "is the server even running" branch.

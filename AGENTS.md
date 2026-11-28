@@ -11,6 +11,11 @@
 5. **Never commit unless the user explicitly asks** — do the work, leave changes uncommitted/staged, and stop.
 6. **Commit messages are a plain imperative subject** — never append `-d` or `-d;` (nor any other
    suffix token). Just the sentence describing the change.
+7. **After any code change in `ext/`** — bump `ext/manifest.json` `version` (patch, unless the
+   change is a feature → minor), update the version pin in `ext/test/panel.test.js`, and run
+   `cd ext && npm run build`. The loaded extension comes from `ext/dist/`; without the bump +
+   rebuild the browser keeps running the stale bundle and the badge shows an old version — which
+   once hid a real fix (2026-11-14, DECISIONS (8)/(9)).
 
 ## Bug reports: read the logs FIRST
 

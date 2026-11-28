@@ -16,12 +16,16 @@ const MANIFEST = JSON.parse(read("manifest.json"));
 // The one URL everything must agree on. popup.js and ship.js each keep their own copy of the
 // default (ship.js deliberately does not import from popup.js — it also runs on pagehide), so a
 // disagreement between the two is silent and only shows up as logs shipping to the wrong host.
+const SNAP = "https://baltrams-delivery-39717.containers.snapdeploy.app";
 const RENDER = "https://evidence-qulg.onrender.com";
 const LOCAL = "http://localhost:3218";
 
-test("the default backend is the render instance, in popup.js and ship.js alike", () => {
-  expect(POPUP_JS).toContain(`DEFAULT_SERVER = "${RENDER}"`);
-  expect(SHIP_JS).toContain(`DEFAULT_SERVER = "${RENDER}"`);
+test("the default backend is the snapdeploy instance, in popup.js and ship.js alike", () => {
+  // The default = generated config.js (.env → PLST_BACK_URL, build-time) with a literal
+  // fallback; the two files must keep the SAME pair so logs and imports can't diverge.
+  const PAIR = 'PLST_EXT_CONFIG?.backUrl ?? "https://baltrams-delivery-39717.containers.snapdeploy.app"';
+  expect(POPUP_JS).toContain(PAIR);
+  expect(SHIP_JS).toContain(PAIR);
   // The old default must be gone, not merely no longer first: a leftover 127.0.0.1:8000 in
   // ship.js would ship logs to a server that is not running.
   expect(POPUP_JS).not.toContain("127.0.0.1:8000");
@@ -31,26 +35,31 @@ test("the default backend is the render instance, in popup.js and ship.js alike"
 test("popup.html's placeholder and help text match the default", () => {
   // A placeholder naming a different host than the code uses is how someone ends up typing the
   // URL that is already the default, or believing the field is broken.
-  expect(POPUP_HTML).toContain(`placeholder="${RENDER}"`);
-  expect(POPUP_HTML).toContain(`Default ${RENDER}`);
+  expect(POPUP_HTML).toContain(`placeholder="${SNAP}"`);
+  expect(POPUP_HTML).toContain(`Default ${SNAP}`);
 });
 
-test("the manifest statically grants the default backend's host", () => {
+test("the manifest statically grants the default backend's host and the wake APIs", () => {
   // Without this, the very first import against the default asks for a permission grant, and a
   // denial reads as "the server is down". localhost/127.0.0.1 are static too — the extension is
-  // useless without reaching a backend at all.
-  expect(MANIFEST.host_permissions).toContain(`${RENDER}/*`);
+  // useless without reaching a backend at all. snapdeploy.dev / containers.somdip.dev are the
+  // platform wake APIs the vendored wake-up bundle POSTs before polling a sleeping container.
+  expect(MANIFEST.host_permissions).toContain(`${SNAP}/*`);
+  expect(MANIFEST.host_permissions).toContain("https://snapdeploy.dev/*");
+  expect(MANIFEST.host_permissions).toContain("https://containers.somdip.dev/*");
   expect(MANIFEST.host_permissions).toContain("http://localhost/*");
   expect(MANIFEST.host_permissions).toContain("http://127.0.0.1/*");
   // Other https hosts stay opt-in — the extension must not ask for the whole web at install time.
   expect(MANIFEST.optional_host_permissions).toContain("https://*/*");
 });
 
-test("both quick-set buttons exist and their URLs are the ones popup.js saves", () => {
+test("all quick-set buttons exist and their URLs are the ones popup.js saves", () => {
   // The buttons are the only non-typed path to the right URL, so a dead id (renamed in the HTML,
   // not in the JS) leaves them silently doing nothing.
+  expect(POPUP_HTML).toContain('id="setSnap"');
   expect(POPUP_HTML).toContain('id="setRender"');
   expect(POPUP_HTML).toContain('id="setLocal"');
+  expect(POPUP_JS).toContain(`url: "${SNAP}"`);
   expect(POPUP_JS).toContain(`url: "${RENDER}"`);
   expect(POPUP_JS).toContain(`url: "${LOCAL}"`);
 });

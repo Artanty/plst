@@ -22,7 +22,7 @@
   const BATCH = 100;
   const MAX_ATTEMPTS = 6;
   const BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
-  const TIMEOUT_MS = 4_000;
+  const TIMEOUT_MS = 15_000; // long enough to survive a snapdeploy cold start once the wake (below) is running
 
   // The app was renamed mush/yaum -> plst, which included the storage keys. Read the new key
   // first, then the old one, so a browser that saved settings under the previous names keeps its
@@ -41,8 +41,10 @@
   };
 
   // Same defaults as popup.js. Read from storage rather than from the popup's inputs, because this
-  // also runs on pagehide when the inputs may already be gone.
-  const DEFAULT_SERVER = "https://evidence-qulg.onrender.com";
+  // also runs on pagehide when the inputs may already be gone. The generated config.js (npm run
+  // build, .env → PLST_BACK_URL) wins; the literal is the build-less fallback.
+  const DEFAULT_SERVER =
+    globalThis.PLST_EXT_CONFIG?.backUrl ?? "https://baltrams-delivery-39717.containers.snapdeploy.app";
   const server = () => (readLocal("plst.server", "") || DEFAULT_SERVER).replace(/\/+$/, "");
   const userId = () => {
     const raw = readLocal("plst.userId", "");
@@ -119,6 +121,11 @@
         attempts = 0;
       } catch (err) {
         attempts += 1;
+        // A snapdeploy backend that is asleep refuses everything; the vendored wake-up bundle
+        // (popup.html loads it before this file) pings the platform wake API and polls, so the
+        // NEXT backoff attempt usually lands on an awake server. Fire-and-forget: shipping must
+        // never wait on the wake itself, and a concurrent wake (the popup's gate) is joined.
+        globalThis.featWakeUp?.wakeServer(server()).catch(() => {});
         const wait = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)];
         const done = attempts >= MAX_ATTEMPTS;
         // debug, not warn: a warn here becomes an entry that must itself be shipped, which is how a

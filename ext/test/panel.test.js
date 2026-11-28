@@ -158,7 +158,7 @@ test("a toolbar click opens the panel even if the persisted preference is not ar
   // the panel-opening behaviour down with it.
   expect(BACKGROUND_JS).toMatch(/try\s*{[^}]*importScripts\("log\.js"\)[^}]*\} catch/s);
   // This change altered click behaviour, so the version moved with it.
-  expect(MANIFEST.version).toBe("0.5.3");
+  expect(MANIFEST.version).toBe("0.6.2");
 });
 
 test("a scan into a missing content script reloads the yandex tab and retries", () => {
