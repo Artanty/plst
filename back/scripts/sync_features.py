@@ -26,6 +26,9 @@ VENDOR = {
     "db-diag": [
         ("db_diag.py", "db_diag.py"),
     ],
+    "stat-event": [
+        ("stat-event.py", "stat_event.py"),
+    ],
 }
 
 

@@ -50,6 +50,24 @@ def default_pipeline_deps():
 def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipeline_deps=None) -> Flask:
     app = Flask(__name__, template_folder="templates")
 
+    # ---- feat stat-event: boot report so the stat deploy run card goes green ----------------
+    # Spec: feat/back/spec/stat-event.md. Gated on FEAT_STAT_EVENT_SLOT (presence enables);
+    # identity (PROJECT_ID/NAMESPACE/TAG_VERSION/WORKFLOW_RUN_ID/COMMIT) is serf-injected into
+    # the deployed .env — without it this is a local boot and the feature skips quietly.
+    if os.environ.get("FEAT_STAT_EVENT_SLOT"):
+        from lib.stat_event import attach_stat_event
+
+        try:
+            attach_stat_event(app, {
+                "target": os.environ.get("FEAT_STAT_EVENT_TARGET") or "${STAT_URL}/add-event",
+                "stage": os.environ.get("FEAT_STAT_EVENT_STAGE") or None,
+                "timeout_s": os.environ.get("FEAT_STAT_EVENT_TIMEOUT_S") or None,
+            })
+        except ValueError as err:
+            # Loader semantics (spec): misconfigured + deploy identity = log + skip, stay dormant —
+            # never take the host boot down with telemetry.
+            logger.warn(f"stat-event dormant: {err}", None, "statEvent")
+
     # ---- request-logging parity: suppress shell-poll GETs, count them, log the rest ----------
     POLL_EXACT = {"/me", "/notifications", "/users", "/songs", "/playlists", "/imports/pending", "/healthz"}
     stats = {"skipPoll": os.environ.get("LOG_SKIP_POLL") != "off", "skippedPolls": 0, "loggedRequests": 0}
@@ -140,11 +158,11 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
         envs = {
             "YANDEX_TOKEN": bool(settings.yandex_token),
             "YTM_PROXY": bool(settings.ytm_proxy),
-            "LOG_DISABLED": os.environ.get("LOG_DISABLED") == "true",
+            "LOG_DISABLED": os.environ.get("LOG_DISABLED") == "true",  # bridged from PRJ_LOG_DISABLED in config.py
         }
         return jsonify({
             "version": os.environ.get("TAG_VERSION"),
-            "commit_message": os.environ.get("COMMIT_MESSAGE"),
+            "commit_message": os.environ.get("PRJ_PLST_COMMIT_MESSAGE") or os.environ.get("COMMIT_MESSAGE"),
             "project_id": os.environ.get("PROJECT_ID"),
             "namespace": os.environ.get("NAMESPACE"),
             "slave_repo": os.environ.get("SLAVE_REPO"),
@@ -202,7 +220,7 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
                     "slot": "app-version",
                     "id": "version-display",
                     "element": "deploy-info",
-                    "baseUrl": os.environ.get("FEAT_BACK_URL") or "https://feat.twc1.net",
+                    "baseUrl": os.environ.get("PRJ_PLST_FEAT_URL") or os.environ.get("FEAT_BACK_URL") or "https://feat.twc1.net",
                     "version": "v4",
                     "namespace": "js-web",
                 }
