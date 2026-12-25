@@ -1,0 +1,14 @@
+# SPA fallback for Timeweb VH (nginx in front of Apache — this file is the only layer the
+# slot controls; nginx's config belongs to the hosting). The app uses history routing, so a
+# deep link like /library names no file: Apache answered with its own 404 page (found live
+# 2026-12-26: https://plist.twc1.net/library, /playlists) and nginx relayed it, while
+# navigating from / worked. Anything that is not a real file or directory now serves
+# index.html and lets react-router decide.
+# /api/ is deliberately excluded: the backend is cross-origin in prod, and an unknown /api
+# path must stay a real 404 instead of returning the app shell with a 200.
+# Ships with the build: Vite copies public/ into dist/ and the VH deploy rsyncs dist/ as is.
+RewriteEngine On
+RewriteCond %{REQUEST_URI} !^/api/
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.html [L]
