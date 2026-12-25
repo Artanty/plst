@@ -5,9 +5,10 @@
  *    backend origin ("Inject BACK_URL into src/config.ts" step). The
  *    `export const API_BASE = '...';` line format is load-bearing: the sed pattern matches it
  *    exactly, so do not restructure that line.
- * 2. `import.meta.env.BACK_URL` — build-time value from `web/.env` (dotenv via
- *    `vite.config.ts`, ALL modes). Dev default: `http://localhost:3218`. On deploy the
- *    slave-repo `.env` carries `BACK_URL` and the build bakes it in — no manual step.
+ * 2. `import.meta.env.PRJ_PLST_BACK_URL` — build-time value from `web/.env` (dotenv via
+ *    `vite.config.ts`, ALL modes; safe api v2 `PRJ_PLST_*` naming, legacy `BACK_URL`
+ *    accepted as fallback during the v2 transition). Dev default: `http://localhost:3218`.
+ *    On deploy the slave-repo `.env` carries the row and the build bakes it in — no manual step.
  * 3. `''` — same-origin: `/api/...` goes to the origin serving this page (vite dev proxy /
  *    reverse proxy).
  *
@@ -17,20 +18,25 @@
  */
 export const API_BASE = '';
 
-/** The effective API origin: CI sed > web/.env BACK_URL > same-origin. */
+/** The effective API origin: CI sed > web/.env PRJ_PLST_BACK_URL (legacy BACK_URL) > same-origin. */
 export function apiBase(): string {
-  return API_BASE || ((import.meta.env.BACK_URL as string | undefined) ?? '') || '';
+  if (API_BASE) return API_BASE;
+  const v2 = (import.meta.env.PRJ_PLST_BACK_URL as string | undefined) ?? '';
+  return v2 || ((import.meta.env.BACK_URL as string | undefined) ?? '') || '';
 }
 
 /**
- * The feat host for pre-backend features — build-time only (web/.env FEAT_BACK_URL).
+ * The feat host for pre-backend features — build-time only (web/.env PRJ_PLST_FEAT_URL,
+ * legacy FEAT_BACK_URL fallback).
  *
  * The backend cannot serve `/api/features` before it is awake, so slots that must load
  * at boot regardless of the backend (app-init → wake-up) get their bundle URL baked in
  * from here, not from the backend config. Empty string = no bootstrap features.
  */
 export function featBaseUrl(): string {
-  return ((import.meta.env.FEAT_BACK_URL as string | undefined) ?? '').replace(/\/+$/, '');
+  const v2 = (import.meta.env.PRJ_PLST_FEAT_URL as string | undefined) ?? '';
+  const url = v2 || ((import.meta.env.FEAT_BACK_URL as string | undefined) ?? '');
+  return url.replace(/\/+$/, '');
 }
 
 /**

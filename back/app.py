@@ -50,24 +50,6 @@ def default_pipeline_deps():
 def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipeline_deps=None) -> Flask:
     app = Flask(__name__, template_folder="templates")
 
-    # ---- feat stat-event: boot report so the stat deploy run card goes green ----------------
-    # Spec: feat/back/spec/stat-event.md. Gated on FEAT_STAT_EVENT_SLOT (presence enables);
-    # identity (PROJECT_ID/NAMESPACE/TAG_VERSION/WORKFLOW_RUN_ID/COMMIT) is serf-injected into
-    # the deployed .env — without it this is a local boot and the feature skips quietly.
-    if os.environ.get("FEAT_STAT_EVENT_SLOT"):
-        from lib.stat_event import attach_stat_event
-
-        try:
-            attach_stat_event(app, {
-                "target": os.environ.get("FEAT_STAT_EVENT_TARGET") or "${STAT_URL}/add-event",
-                "stage": os.environ.get("FEAT_STAT_EVENT_STAGE") or None,
-                "timeout_s": os.environ.get("FEAT_STAT_EVENT_TIMEOUT_S") or None,
-            })
-        except ValueError as err:
-            # Loader semantics (spec): misconfigured + deploy identity = log + skip, stay dormant —
-            # never take the host boot down with telemetry.
-            logger.warn(f"stat-event dormant: {err}", None, "statEvent")
-
     # ---- request-logging parity: suppress shell-poll GETs, count them, log the rest ----------
     POLL_EXACT = {"/me", "/notifications", "/users", "/songs", "/playlists", "/imports/pending", "/healthz"}
     stats = {"skipPoll": os.environ.get("LOG_SKIP_POLL") != "off", "skippedPolls": 0, "loggedRequests": 0}
@@ -285,6 +267,16 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
             return ("\n".join(links), 200, {"Content-Type": "text/plain; charset=utf-8"})
 
         return render_template("job.html", job=job, items=items, summary=_parse_summary(job))
+
+    # ---- backend features (backend-slots loader, lang's shape) ------------------------------
+    # Everything below FEAT_*_SLOT rows mounts here: openapi (route), stat-event (boot report
+    # → green stat card). Residents resolve local-first from features/<id>/, else the feat host
+    # (FEAT_URL). A broken feature never breaks the boot — the loader logs and skips.
+    from features import loader as feat_loader
+
+    mounted = feat_loader.mount_backend_features(app)
+    if mounted:
+        logger.log("backend features mounted: " + ", ".join(mounted), None, "featSlots")
 
     return app
 

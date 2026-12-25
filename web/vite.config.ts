@@ -1,17 +1,22 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import dotenv from 'dotenv';
 import { defineConfig } from 'vite';
 
-// BACK_URL comes from web/.env at BUILD time (the established frontend convention: dotenv,
-// no VITE_ prefixes). Dev default points straight at the backend (vite proxy in back/.env
+// PRJ_PLST_BACK_URL / PRJ_PLST_FEAT_URL come from web/.env at BUILD time (the established
+// frontend convention: dotenv, no VITE_ prefixes; names follow the safe api v2 `PRJ_<PROJECT>_`
+// project_data rows). Dev default points straight at the backend (vite proxy in back/.env
 // runs on 3218; the backend answers cross-origin via `origin: true` in back/src/server.ts).
-// PLST_API/YAUM_API still override the DEV proxy target below.
-// Under vitest, drop BACK_URL BEFORE dotenv runs (dotenv never overrides existing vars):
+// PLST_API/YAUM_API still override the DEV proxy target below. Legacy unprefixed names
+// (BACK_URL / FEAT_BACK_URL) stay as fallbacks until every slave .env carries the v2 rows.
+// Under vitest, drop them BEFORE dotenv runs (dotenv never overrides existing vars):
 // vitest mirrors process.env into import.meta.env, and specs must not depend on the
-// developer's local BACK_URL.
+// developer's local rows.
 if (process.env.VITEST) {
+  process.env.PRJ_PLST_BACK_URL = '';
+  process.env.PRJ_PLST_FEAT_URL = '';
   process.env.BACK_URL = '';
   process.env.FEAT_BACK_URL = '';
 }
@@ -44,16 +49,36 @@ function devTagVersion(): string {
   }
 }
 
+/** The version this build ships (the exact value define bakes below). */
+function buildTagVersion(): string {
+  return process.env.TAG_VERSION ?? devTagVersion();
+}
+
 export default defineConfig(({ command, mode }) => ({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // feat `deploy-verify` (stat v3): the build writes dist/version.json so the stat-side
+    // poll route can confirm the deployed web actually serves THIS tag. Spec:
+    // feat/back/spec/deploy-verify.md — `{"tag_version": "<TAG_VERSION>"}`, cache-busted
+    // by the poller via ?_= now.
+    {
+      name: 'write-version-json',
+      closeBundle() {
+        writeFileSync(
+          new URL('./dist/version.json', import.meta.url),
+          JSON.stringify({ tag_version: buildTagVersion() }),
+        );
+      },
+    },
+  ],
   // Dev and build bake the web/.env BACK_URL into the bundle (vitest emptied it above).
   // TAG_VERSION: an exported env var wins (CI can pin it), else the repo's git describe —
   // the deploy workflow no longer seds src/config.ts (the old "Inject TAG_VERSION" step
   // is gone), so without this a prod build ships '0.0.0.0' and version-display v4 stays
   // silent by design (found live on plist.twc1.net, 2026-11-14).
   define: {
-    'import.meta.env.BACK_URL': JSON.stringify(process.env.BACK_URL ?? ''),
-    'import.meta.env.FEAT_BACK_URL': JSON.stringify(process.env.FEAT_BACK_URL ?? ''),
+    'import.meta.env.PRJ_PLST_BACK_URL': JSON.stringify(process.env.PRJ_PLST_BACK_URL ?? process.env.BACK_URL ?? ''),
+    'import.meta.env.PRJ_PLST_FEAT_URL': JSON.stringify(process.env.PRJ_PLST_FEAT_URL ?? process.env.FEAT_BACK_URL ?? ''),
     'import.meta.env.TAG_VERSION': JSON.stringify(process.env.TAG_VERSION ?? devTagVersion()),
   },
   server: {
