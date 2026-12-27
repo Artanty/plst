@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { consumeBootstrapSection, primeBootstrap } from './bootstrap';
 import { apiFetch, errorText } from './http';
 
 /**
@@ -24,6 +25,13 @@ export function useResource<T>(
   path: string | undefined,
   key: string | number,
   userId?: number,
+  /**
+   * Boot seeding (see core/bootstrap.ts): the FIRST matching effect run consumes this
+   * path's section of the one-shot /bootstrap response instead of fetching. Later runs
+   * (user switch, refresh tick, changed filters) always fetch normally — the seed is
+   * consumed once. Missing seed/failed prime = plain fetch, the pre-bootstrap behavior.
+   */
+  seed = false,
 ): Resource<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(path !== undefined);
@@ -38,23 +46,38 @@ export function useResource<T>(
       return;
     }
     let alive = true;
-    setLoading(true);
-    apiFetch<T>(path, { userId })
-      .then((value) => {
-        if (!alive) return;
-        setData(value);
-        setError(null);
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!alive) return;
-        setError(errorText(err));
-        setLoading(false);
-      });
+    const run = () => {
+      if (seed && userId !== undefined) {
+        const seeded = consumeBootstrapSection<T>(path, userId);
+        if (seeded !== undefined) {
+          setData(seeded);
+          setError(null);
+          setLoading(false);
+          return;
+        }
+      }
+      setLoading(true);
+      apiFetch<T>(path, { userId })
+        .then((value) => {
+          if (!alive) return;
+          setData(value);
+          setError(null);
+          setLoading(false);
+        })
+        .catch((err: unknown) => {
+          if (!alive) return;
+          setError(errorText(err));
+          setLoading(false);
+        });
+    };
+    // Seeded resources ride the ONE shared bootstrap request (it primes on first call);
+    // everything else fetches immediately.
+    if (seed && userId !== undefined) primeBootstrap(userId).then(run);
+    else run();
     return () => {
       alive = false;
     };
-  }, [path, key, nonce, userId]);
+  }, [path, key, nonce, userId, seed]);
 
   const refetch = useCallback(() => setNonce((n) => n + 1), []);
 

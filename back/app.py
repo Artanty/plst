@@ -51,7 +51,7 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
     app = Flask(__name__, template_folder="templates")
 
     # ---- request-logging parity: suppress shell-poll GETs, count them, log the rest ----------
-    POLL_EXACT = {"/me", "/notifications", "/users", "/songs", "/playlists", "/imports/pending", "/healthz"}
+    POLL_EXACT = {"/me", "/notifications", "/users", "/songs", "/playlists", "/imports/pending", "/healthz", "/bootstrap"}
     stats = {"skipPoll": os.environ.get("LOG_SKIP_POLL") != "off", "skippedPolls": 0, "loggedRequests": 0}
 
     def skip_poll_stats():
@@ -192,11 +192,12 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
             "db": settings.db_name, "songs": songs, "ms": ms,
         })
 
-    @app.get(f"{API_PREFIX}/features")
-    def features():
+    def features_payload():
         # Which remote feat web-components the app mounts where. MOCK for now — the planned
         # configuration GUI will edit exactly this data (see web/src/layout/FeatureSlot.tsx).
-        return jsonify({
+        # Shared by /api/features AND the /api/library/bootstrap aggregate (the app's one
+        # boot request) — one definition, no drift.
+        return {
             "features": [
                 {
                     "slot": "app-version",
@@ -207,14 +208,18 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
                     "namespace": "js-web",
                 }
             ]
-        })
+        }
+
+    @app.get(f"{API_PREFIX}/features")
+    def features():
+        return jsonify(features_payload())
 
     # Library routes (the plst music library API).
     if library is not None:
         from library.routes import register_library_routes
 
         register_library_routes(app, library, match_deps=match_deps, yandex_deps=yandex_deps,
-                                poll_stats=skip_poll_stats)
+                                poll_stats=skip_poll_stats, features_payload=features_payload)
     # Converter routes + admin pages (Stage F) — parity of the tail of node's buildApp.
 
     @app.get("/")

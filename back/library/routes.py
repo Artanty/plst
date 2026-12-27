@@ -30,12 +30,15 @@ class HttpError(Exception):
         self.message = message
 
 
-def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_stats=None):
+def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_stats=None,
+                            features_payload=None):
     """Attach every /api/library route to the Flask app.
 
     match_deps/yandex_deps: injectable for tests; None = the real clients. poll_stats:
     optional callable returning {skipPoll, skippedPolls, loggedRequests} so the logs endpoint
-    can explain a quiet log (parity of node's app.skipPollStats()).
+    can explain a quiet log (parity of node's app.skipPollStats()). features_payload:
+    optional callable returning the /api/features body, so the bootstrap aggregate can
+    carry the same rows without duplicating them (they stay defined in one place).
     """
     # The python port injects callables (node injected {searchSongs}/{searchTrack} dicts);
     # accept BOTH shapes so tests can pass either.
@@ -693,6 +696,66 @@ def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_
             "sharedWithMe": sum(1 for p in playlists if p["owner_id"] != me["id"]),
             "librarySongs": store.search_songs(limit=1, offset=0)["total"],
         })
+
+    # --------------------------------------------------------------------- bootstrap
+
+    @bp.get(f"{LIBRARY_PREFIX}/bootstrap")
+    def bootstrap():
+        """Everything the app's first paint needs, in ONE response.
+
+        The web app used to open with nine separate GETs; against a just-woken snapdeploy
+        container that burst was a self-inflicted outage (found live 2026-12-27: the wake
+        answered, all nine replays hit the still-warming container, every one timed out).
+        Each section is the EXACT body the separate endpoint returns, so the client maps
+        them 1:1 and falls back to the single endpoints whenever a section is absent.
+        The separate endpoints stay unchanged and serve every later refetch.
+        """
+        me = viewer()
+        q = request.args
+        limit = num_clamp(q.get("limit", 50), 50, 1, MAX_PAGE)
+        offset = max(num(q.get("offset", 0), 0), 0)
+        playlists = store.list_playlists_for_user(me["id"])
+        result = store.search_songs(
+            q=q.get("q"),
+            album_id=optional_int_param(q.get("albumId"), "albumId"),
+            artist_id=optional_int_param(q.get("artistId"), "artistId"),
+            genre_id=optional_int_param(q.get("genreId"), "genreId"),
+            limit=int(limit),
+            offset=int(offset),
+        )
+        sections = {
+            "users": {"users": store.list_users()},
+            "me": {
+                "user": me,
+                "pendingImports": store.pending_import_count(me["id"]),
+                "unreadNotifications": store.unread_notification_count(me["id"]),
+                "myPlaylists": sum(1 for p in playlists if p["owner_id"] == me["id"]),
+                "sharedWithMe": sum(1 for p in playlists if p["owner_id"] != me["id"]),
+                "librarySongs": store.search_songs(limit=1, offset=0)["total"],
+            },
+            "notifications": {
+                "notifications": store.list_notifications(me["id"], 50),
+                "unread": store.unread_notification_count(me["id"]),
+                "pendingImports": store.pending_import_count(me["id"]),
+            },
+            "imports": {"imports": store.pending_imports(me["id"])},
+            "genres": {"genres": store.list_genres()},
+            "artists": {"artists": store.list_artists()},
+            "albums": {"albums": store.list_albums()},
+            "playlists": {
+                "mine": [p for p in playlists if p["owner_id"] == me["id"]],
+                "shared": [p for p in playlists if p["owner_id"] != me["id"]],
+            },
+            "songs": {
+                "total": result["total"],
+                "limit": int(limit),
+                "offset": int(offset),
+                "songs": to_song_views(result["rows"]),
+            },
+        }
+        if features_payload is not None:
+            sections["features"] = features_payload()
+        return jsonify(sections)
 
     # ------------------------------------------------------------------------- errors
 

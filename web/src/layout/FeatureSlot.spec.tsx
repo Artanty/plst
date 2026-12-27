@@ -1,7 +1,14 @@
 import { cleanup, render } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetBootstrapForTests } from '../core/bootstrap';
 import { bootstrapFeatures, overrideBootstrapFeatures, resetFeaturesConfigCache } from '../core/features';
+import { SessionProvider } from '../core/session';
 import { FeatureSlot, resetLoadedScripts } from './FeatureSlot';
+
+// useFeaturesConfig reads the session user (the bootstrap prime is user-scoped), so every
+// mount here sits inside the provider, the way the real app tree does.
+const mount = (ui: ReactNode) => render(<SessionProvider>{ui}</SessionProvider>);
 
 // Vitest runs without `globals: true`, so @testing-library/react never registers its
 // auto-cleanup — without this tests leak into each other. The wrapper's module-level caches
@@ -10,6 +17,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetFeaturesConfigCache();
+  resetBootstrapForTests();
   overrideBootstrapFeatures(bootstrapFeatures(''));
   resetLoadedScripts();
   document.head.replaceChildren();
@@ -36,11 +44,20 @@ const CONFIG = {
   ],
 };
 
+// apiFetch reads response.text() (not json()), and the config now arrives through the
+// gated fetch chain: /bootstrap answers with no sections (the seeding path is covered in
+// library-api.spec), /api/features answers with CONFIG — the fallback this suite pins.
 function stubFetch(ok = true) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(() =>
-      Promise.resolve(ok ? { ok: true, json: () => Promise.resolve(CONFIG) } : { ok: false }),
+    vi.fn((url: unknown) =>
+      Promise.resolve({
+        ok,
+        status: ok ? 200 : 503,
+        statusText: ok ? 'OK' : 'Service Unavailable',
+        text: async () =>
+          ok && String(url).includes('/api/features') ? JSON.stringify(CONFIG) : '{}',
+      } as unknown as Response),
     ),
   );
 }
@@ -56,8 +73,7 @@ function injectedScripts(): HTMLScriptElement[] {
 describe('FeatureSlot', () => {
   it('injects the configured bundle script and mounts the element with attrs', async () => {
     stubFetch();
-    const { container } = render(
-      <FeatureSlot slot="app-version" attrs={{ version: '1.2.3', project: 'plst' }} />,
+    const { container } = mount(<FeatureSlot slot="app-version" attrs={{ version: '1.2.3', project: 'plst' }} />,
     );
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
     expect(injectedScripts()[0].getAttribute('src')).toBe(
@@ -75,15 +91,14 @@ describe('FeatureSlot', () => {
 
   it('renders nothing when the config has no entry for the slot', async () => {
     stubFetch();
-    const { container } = render(<FeatureSlot slot="nope" />);
+    const { container } = mount(<FeatureSlot slot="nope" />);
     await vi.waitFor(() => expect(container.textContent).toBe(''));
     expect(injectedScripts()).toHaveLength(0);
   });
 
   it('renders nothing when the script fails to load (a feature never breaks the page)', async () => {
     stubFetch();
-    const { container } = render(
-      <FeatureSlot slot="app-version" fallback={<span>fallback</span>} />,
+    const { container } = mount(<FeatureSlot slot="app-version" fallback={<span>fallback</span>} />,
     );
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
     injectedScripts()[0].dispatchEvent(new Event('error'));
@@ -93,7 +108,7 @@ describe('FeatureSlot', () => {
 
   it('renders nothing (never throws) when the config request fails', async () => {
     stubFetch(false);
-    const { container } = render(<FeatureSlot slot="app-version" fallback={<span>x</span>} />);
+    const { container } = mount(<FeatureSlot slot="app-version" fallback={<span>x</span>} />);
     await vi.waitFor(() => expect(container.textContent).toBe('x'));
     expect(injectedScripts()).toHaveLength(0);
   });
@@ -102,9 +117,14 @@ describe('FeatureSlot', () => {
     // found live: a 200 with a foreign body crashed the tree at config.features.filter
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ users: [] }) })),
+      vi.fn(() => Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => JSON.stringify({ users: [] }),
+      } as unknown as Response)),
     );
-    const { container } = render(<FeatureSlot slot="app-version" fallback={<span>x</span>} />);
+    const { container } = mount(<FeatureSlot slot="app-version" fallback={<span>x</span>} />);
     await vi.waitFor(() => expect(container.textContent).toBe('x'));
     expect(injectedScripts()).toHaveLength(0);
   });
@@ -135,8 +155,7 @@ describe('bootstrap (pre-backend) slots', () => {
       vi.fn(() => new Promise(() => {})),
     );
     overrideBootstrapFeatures(bootstrapFeatures('https://feat.example'));
-    const { container } = render(
-      <FeatureSlot slot="app-init" attrs={{ target: 'https://back.example', project: 'plst' }} />,
+    const { container } = mount(<FeatureSlot slot="app-init" attrs={{ target: 'https://back.example', project: 'plst' }} />,
     );
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
     expect(injectedScripts()[0].getAttribute('src')).toBe('https://feat.example/wake-up/v2/js-web/');
@@ -155,7 +174,7 @@ describe('bootstrap (pre-backend) slots', () => {
       vi.fn(() => new Promise(() => {})),
     );
     overrideBootstrapFeatures(bootstrapFeatures('https://feat.example'));
-    const { container } = render(<FeatureSlot slot="app-infra" />);
+    const { container } = mount(<FeatureSlot slot="app-infra" />);
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(3));
     expect(injectedScripts().map((s) => s.getAttribute('src'))).toEqual([
       'https://feat.example/bus/v1/js-web/',
@@ -169,7 +188,7 @@ describe('bootstrap (pre-backend) slots', () => {
   it('mounts a bootstrap slot even when the config request fails outright', async () => {
     stubFetch(false);
     overrideBootstrapFeatures(bootstrapFeatures('https://feat.example'));
-    const { container } = render(<FeatureSlot slot="app-init" />);
+    const { container } = mount(<FeatureSlot slot="app-init" />);
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
     injectedScripts()[0].dispatchEvent(new Event('load'));
     await vi.waitFor(() => expect(container.querySelector('wake-server')).not.toBeNull());
@@ -178,7 +197,7 @@ describe('bootstrap (pre-backend) slots', () => {
   it("a backend row still governs slots the bootstrap doesn't cover", async () => {
     stubFetch();
     overrideBootstrapFeatures(bootstrapFeatures('https://feat.example'));
-    const { container } = render(<FeatureSlot slot="app-version" />);
+    const { container } = mount(<FeatureSlot slot="app-version" />);
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
     expect(injectedScripts()[0].getAttribute('src')).toBe(
       'https://feat.example/version-display/v3/js-web/',

@@ -146,25 +146,30 @@ export function LibraryApiProvider({ children }: { children: ReactNode }) {
   // One key for every per-user resource: bumping the tick or switching the user refetches them all.
   const userKey = `${reloadTick}:${userId}`;
 
-  const users = useResource<{ users: User[] }>(`${BASE}/users`, 'static', userId);
-  const me = useResource<Me>(`${BASE}/me`, userKey, userId);
+  // seed=true: the boot pass consumes the one-shot /bootstrap response (ONE request for all
+  // nine, core/bootstrap.ts); every later refetch uses the unchanged separate endpoints.
+  const users = useResource<{ users: User[] }>(`${BASE}/users`, 'static', userId, true);
+  const me = useResource<Me>(`${BASE}/me`, userKey, userId, true);
   const notifications = useResource<NotificationsResponse>(
     `${BASE}/notifications`,
     userKey,
     userId,
+    true,
   );
   const pendingImports = useResource<{ imports: ImportRow[] }>(
     `${BASE}/imports/pending`,
     userKey,
     userId,
+    true,
   );
-  const genres = useResource<{ genres: Genre[] }>(`${BASE}/genres`, 'static', userId);
-  const artists = useResource<{ artists: Artist[] }>(`${BASE}/artists`, 'static', userId);
-  const albums = useResource<{ albums: Album[] }>(`${BASE}/albums`, 'static', userId);
+  const genres = useResource<{ genres: Genre[] }>(`${BASE}/genres`, 'static', userId, true);
+  const artists = useResource<{ artists: Artist[] }>(`${BASE}/artists`, 'static', userId, true);
+  const albums = useResource<{ albums: Album[] }>(`${BASE}/albums`, 'static', userId, true);
   const playlists = useResource<{ mine: Playlist[]; shared: Playlist[] }>(
     `${BASE}/playlists`,
     userKey,
     userId,
+    true,
   );
 
   const songsPath = useMemo(() => {
@@ -179,7 +184,7 @@ export function LibraryApiProvider({ children }: { children: ReactNode }) {
     return `${BASE}/songs?${params.toString()}`;
   }, [query, albumFilter, artistFilter, genreFilter, offset]);
 
-  const songs = useResource<SongsPage>(songsPath, userKey, userId);
+  const songs = useResource<SongsPage>(songsPath, userKey, userId, true);
 
   const post = <T,>(path: string, body: unknown) =>
     apiFetch<T>(path, { method: 'POST', body, userId });

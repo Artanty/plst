@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetBootstrapForTests } from './bootstrap';
 import { LibraryApiProvider, useLibraryApi } from './library-api';
 import { SessionProvider } from './session';
 
@@ -29,6 +30,7 @@ const importBody = () => {
 beforeEach(() => {
   localStorage.clear();
   fetchMock.mockReset();
+  resetBootstrapForTests();
   fetchMock.mockResolvedValue({
     ok: true,
     status: 200,
@@ -136,6 +138,93 @@ describe('LibraryApi refresh', () => {
     act(() => result.current.refresh());
     await act(async () => {});
     expect(callsTo('/songs?').length).toBeGreaterThan(before);
+  });
+});
+
+describe('LibraryApi boot bootstrap (the ONE start request)', () => {
+  /** The aggregate the backend serves at /api/library/bootstrap — every section is the
+   *  exact body its separate endpoint returns (pinned by a backend parity test). */
+  const BOOT = {
+    users: { users: [{ id: 1, username: 'artyom', display_name: 'Artyom' }] },
+    me: {
+      user: { id: 1, username: 'artyom', display_name: 'Artyom' },
+      pendingImports: 0, unreadNotifications: 0, myPlaylists: 0, sharedWithMe: 0, librarySongs: 3,
+    },
+    notifications: { notifications: [], unread: 0, pendingImports: 0 },
+    imports: { imports: [] },
+    genres: { genres: [] },
+    artists: { artists: [] },
+    albums: { albums: [] },
+    playlists: { mine: [], shared: [] },
+    songs: { total: 3, limit: 50, offset: 0, songs: [{ id: 1, title: 'Roxanne' }] },
+  };
+
+  it('seeds every resource from the ONE /bootstrap request — no separate boot GETs', async () => {
+    fetchMock.mockImplementation((url: unknown) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => (String(url).includes('/bootstrap') ? JSON.stringify(BOOT) : '{}'),
+      } as unknown as Response),
+    );
+
+    const { result } = setup();
+    await act(async () => {});
+
+    // ONE aggregate request, zero of the nine separate endpoints.
+    expect(callsTo('/bootstrap')).toHaveLength(1);
+    for (const p of ['/users', '/me', '/notifications', '/imports/pending', '/genres', '/artists', '/albums', '/playlists', '/songs?']) {
+      expect(callsTo(p)).toHaveLength(0);
+    }
+    expect(result.current.users.data).toEqual(BOOT.users);
+    expect(result.current.me.data).toEqual(BOOT.me);
+    expect(result.current.songs.data).toEqual(BOOT.songs);
+    expect(result.current.playlists.data).toEqual(BOOT.playlists);
+    for (const r of [result.current.users, result.current.me, result.current.songs]) {
+      expect(r.loading).toBe(false);
+      expect(r.error).toBeNull();
+    }
+  });
+
+  it('refetches through the separate endpoints after the seed (refresh, user switch)', async () => {
+    fetchMock.mockImplementation((url: unknown) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        text: async () => (String(url).includes('/bootstrap') ? JSON.stringify(BOOT) : '{}'),
+      } as unknown as Response),
+    );
+
+    const { result } = setup();
+    await act(async () => {});
+    expect(callsTo('/bootstrap')).toHaveLength(1);
+
+    act(() => result.current.refresh());
+    await act(async () => {});
+    // The seed is consumed once: a refresh goes back to the unchanged separate endpoints.
+    expect(callsTo('/songs?')).toHaveLength(1);
+    expect(callsTo('/me')).toHaveLength(1);
+    expect(callsTo('/bootstrap')).toHaveLength(1); // no second aggregate
+  });
+
+  it('falls back to the separate endpoints when the bootstrap request fails', async () => {
+    fetchMock.mockImplementation((url: unknown) =>
+      Promise.resolve(
+        String(url).includes('/bootstrap')
+          ? { ok: false, status: 404, statusText: 'Not Found', text: async () => 'not found' }
+          : { ok: true, status: 200, statusText: 'OK', text: async () => '{}' },
+      ),
+    );
+
+    const { result } = setup();
+    await act(async () => {});
+    expect(callsTo('/bootstrap')).toHaveLength(1);
+    // The pre-bootstrap behavior, verbatim: every resource fetches its own endpoint.
+    expect(callsTo('/users')).toHaveLength(1);
+    expect(callsTo('/songs?')).toHaveLength(1);
+    expect(result.current.users.data).toEqual({});
   });
 });
 

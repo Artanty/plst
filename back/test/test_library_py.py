@@ -476,3 +476,32 @@ def test_http_me_endpoint(client, library):
     assert set(body) == {"user", "pendingImports", "unreadNotifications", "myPlaylists",
                          "sharedWithMe", "librarySongs"}
     assert body["user"]["username"] == "artyom"
+
+
+def test_bootstrap_returns_each_endpoint_body_verbatim(client):
+    """The one boot request (2026-12-27): every section must be the EXACT body its separate
+    endpoint returns, so the client seeds its resources 1:1 and falls back to the separate
+    endpoints whenever a section is absent. Any drift here breaks the app's boot silently."""
+    headers = {"x-user-id": "1"}
+    boot = client.get("/api/library/bootstrap?limit=50&offset=0", headers=headers)
+    assert boot.status_code == 200
+    sections = boot.get_json()
+
+    for section, path in [
+        ("users", "/api/library/users"),
+        ("me", "/api/library/me"),
+        ("notifications", "/api/library/notifications"),
+        ("imports", "/api/library/imports/pending"),
+        ("genres", "/api/library/genres"),
+        ("artists", "/api/library/artists"),
+        ("albums", "/api/library/albums"),
+        ("playlists", "/api/library/playlists"),
+        ("songs", "/api/library/songs?limit=50&offset=0"),
+        ("features", "/api/features"),
+    ]:
+        separate = client.get(path, headers=headers)
+        assert separate.status_code == 200, path
+        assert sections[section] == separate.get_json(), f"bootstrap[{section}] drifted from {path}"
+
+    # Same auth contract as every per-user endpoint: no x-user-id -> the readable 400.
+    assert client.get("/api/library/bootstrap").status_code == 400

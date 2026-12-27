@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { apiBase, featBaseUrl } from '../config';
-import { normalizeBase } from './http';
+import { featBaseUrl } from '../config';
+import { consumeBootstrapSection, primeBootstrap } from './bootstrap';
+import { apiFetch } from './http';
+import { useSession } from './session';
 
 /** One remote feature the app can mount into a named slot (see layout/FeatureSlot.tsx).
  * Mirrors the mock `GET /api/features` payload in back/src/server.ts — keep both in sync
@@ -118,11 +120,25 @@ export function resetFeaturesConfigCache() {
   configPromise = null;
 }
 
-function fetchFeaturesConfig(): Promise<FeaturesConfig> {
+function fetchFeaturesConfig(userId?: number): Promise<FeaturesConfig> {
   if (!configPromise) {
-    configPromise = fetch(`${normalizeBase(apiBase())}/api/features`).then((res) => {
-      if (!res.ok) throw new Error(`features config: HTTP ${res.status}`);
-      return res.json() as Promise<FeaturesConfig>;
+    configPromise = (async () => {
+      // Preferred source: the features section of the ONE boot request (the backend's
+      // bootstrap aggregate carries it, so a cold start does not pay a second round trip).
+      if (userId !== undefined) {
+        await primeBootstrap(userId);
+        const seeded = consumeBootstrapSection<FeaturesConfig>('/api/features', userId);
+        if (seeded) return seeded;
+      }
+      // Fallback: the separate endpoint — now through apiFetch, i.e. gated. A plain fetch
+      // here fired UNGATED at boot (found live in the HAR: a raw 503 while the backend
+      // slept, and the cached rejection killed the version badge for the whole session).
+      return apiFetch<FeaturesConfig>('/api/features', { userId });
+    })().catch((err: unknown) => {
+      // A cold-boot failure must not poison the whole session: forget the cached
+      // rejection so a later mount can retry (the gate will have woken the backend).
+      configPromise = null;
+      throw err;
     });
   }
   return configPromise;
@@ -130,16 +146,17 @@ function fetchFeaturesConfig(): Promise<FeaturesConfig> {
 
 /** `null` while loading, undefined on failure — FeatureSlot renders nothing in both cases. */
 export function useFeaturesConfig(): FeaturesConfig | null | undefined {
+  const { userId } = useSession();
   const [config, setConfig] = useState<FeaturesConfig | null | undefined>(null);
   useEffect(() => {
     let alive = true;
-    fetchFeaturesConfig().then(
+    fetchFeaturesConfig(userId).then(
       (value) => alive && setConfig(value),
       () => alive && setConfig(undefined),
     );
     return () => {
       alive = false;
     };
-  }, []);
+  }, [userId]);
   return config;
 }
