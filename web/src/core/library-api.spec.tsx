@@ -210,6 +210,8 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
   });
 
   it('falls back to the separate endpoints when the bootstrap request fails', async () => {
+    // A 404 is a REPLY: an older backend image without /bootstrap is up and usable — the
+    // resources must fall back immediately, no retries burning seconds against nothing.
     fetchMock.mockImplementation((url: unknown) =>
       Promise.resolve(
         String(url).includes('/bootstrap')
@@ -222,6 +224,55 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
     await act(async () => {});
     expect(callsTo('/bootstrap')).toHaveLength(1);
     // The pre-bootstrap behavior, verbatim: every resource fetches its own endpoint.
+    expect(callsTo('/users')).toHaveLength(1);
+    expect(callsTo('/songs?')).toHaveLength(1);
+    expect(result.current.users.data).toEqual({});
+  });
+
+  it('retries the ONE aggregate when the backend gives no reply — never fans the burst out blind', async () => {
+    resetBootstrapForTests([0, 0]);
+    // The just-woken container: the aggregate dies as a network error twice, then the
+    // app behind the edge finishes warming and answers.
+    let bootstrapCalls = 0;
+    fetchMock.mockImplementation((url: unknown) => {
+      if (String(url).includes('/bootstrap')) {
+        bootstrapCalls += 1;
+        return bootstrapCalls <= 2
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(BOOT) } as unknown as Response);
+      }
+      return Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' } as unknown as Response);
+    });
+
+    const { result } = setup();
+    // the retries ride setTimeout(0) macrotasks — let them run before asserting
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // THREE aggregate attempts, zero separate requests — the storm never left.
+    expect(callsTo('/bootstrap')).toHaveLength(3);
+    for (const p of ['/users', '/me', '/notifications', '/imports/pending', '/genres', '/artists', '/albums', '/playlists', '/songs?', '/api/features']) {
+      expect(callsTo(p)).toHaveLength(0);
+    }
+    expect(result.current.users.data).toEqual(BOOT.users);
+    expect(result.current.songs.data).toEqual(BOOT.songs);
+  });
+
+  it('gives up retrying after the budget and only then falls back to the separate endpoints', async () => {
+    resetBootstrapForTests([0]); // one retry, then give up
+    fetchMock.mockImplementation((url: unknown) =>
+      String(url).includes('/bootstrap')
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' } as unknown as Response),
+    );
+
+    const { result } = setup();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(callsTo('/bootstrap')).toHaveLength(2); // initial + the single retry
+    // Budget spent: the resources finally use their own endpoints.
     expect(callsTo('/users')).toHaveLength(1);
     expect(callsTo('/songs?')).toHaveLength(1);
     expect(result.current.users.data).toEqual({});

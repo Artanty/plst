@@ -11,14 +11,45 @@
  * Each section is the EXACT body the separate endpoint returns (pinned by a backend parity
  * test), so seeding is a 1:1 mapping — no shape translation anywhere.
  */
-import { apiFetch } from './http';
+import { apiFetch, ApiError } from './http';
 
 const BASE = '/api/library';
 const BOOTSTRAP_PATH = `${BASE}/bootstrap?limit=50&offset=0`;
 
+// The aggregate request is also the backend's readiness check: after a wake the edge
+// answers while the app behind it is still warming (found live, HAR 2026-12-27: HEAD /
+// 200 but every replay timed out). A failure that means "not really ready" (network
+// error, timeout, 5xx) retries the SAME single request — never fans the burst out
+// against a backend we have not confirmed. Only a backend that ANSWERED (any 4xx —
+// e.g. an older image without /bootstrap returning 404) releases the fallback.
+const DEFAULT_RETRY_DELAYS = [3000, 3000, 5000, 5000];
+
+let retryDelays = DEFAULT_RETRY_DELAYS;
 let sections: Record<string, unknown> | null = null;
 let primeUser: number | null = null;
 let prime: Promise<void> | null = null;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** One aggregate fetch with the retry policy above. Never rejects. */
+async function runPrime(userId: number): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const data = await apiFetch<Record<string, unknown>>(BOOTSTRAP_PATH, { userId });
+      if (data && typeof data === 'object') sections = data;
+      return;
+    } catch (err) {
+      // A 4xx is a REPLY: the backend is up (an older image 404s /bootstrap). It is safe —
+      // and correct — to let every resource fall back to its own separate endpoint.
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) return;
+      // No reply, or a 5xx: we do not know the backend is usable. Retry the ONE request
+      // (bounded), then give up — the resources' fallback then runs, same as before.
+      const delay = retryDelays[attempt];
+      if (delay === undefined) return;
+      await sleep(delay);
+    }
+  }
+}
 
 /** Which bootstrap section a resource path seeds from, or null when it never seeds. */
 function sectionKey(path: string): string | null {
@@ -47,19 +78,13 @@ function sectionKey(path: string): string | null {
 
 /**
  * Fires the ONE boot request (shared: every seeded resource awaits the same promise) and
- * caches its sections. A failed prime is not an error state — every caller falls back to
- * its own separate fetch, which is exactly the pre-bootstrap behavior.
+ * caches its sections. A prime that cannot confirm the backend retries itself and only
+ * then gives up — callers fall back to their separate fetches exactly when it is safe.
  */
 export function primeBootstrap(userId: number): Promise<void> {
   if (!prime) {
     primeUser = userId;
-    prime = apiFetch<Record<string, unknown>>(BOOTSTRAP_PATH, { userId })
-      .then((data) => {
-        if (data && typeof data === 'object') sections = data;
-      })
-      .catch(() => {
-        /* fall back to the separate endpoints */
-      });
+    prime = runPrime(userId);
   }
   return prime;
 }
@@ -78,9 +103,10 @@ export function consumeBootstrapSection<T>(path: string, userId: number): T | un
   return value;
 }
 
-/** Test hook: forget the prime so each spec starts cold. */
-export function resetBootstrapForTests(): void {
+/** Test hook: forget the prime so each spec starts cold (and pin fast retry delays). */
+export function resetBootstrapForTests(delays?: number[]): void {
   sections = null;
   primeUser = null;
   prime = null;
+  retryDelays = delays ?? DEFAULT_RETRY_DELAYS;
 }

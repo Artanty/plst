@@ -47,14 +47,16 @@ const CONFIG = {
 // apiFetch reads response.text() (not json()), and the config now arrives through the
 // gated fetch chain: /bootstrap answers with no sections (the seeding path is covered in
 // library-api.spec), /api/features answers with CONFIG — the fallback this suite pins.
+// The failing variant is a 404 REPLY (an older backend image): under the bootstrap retry
+// policy a 5xx/no-reply would be retried for seconds, which is not what these specs pin.
 function stubFetch(ok = true) {
   vi.stubGlobal(
     'fetch',
     vi.fn((url: unknown) =>
       Promise.resolve({
         ok,
-        status: ok ? 200 : 503,
-        statusText: ok ? 'OK' : 'Service Unavailable',
+        status: ok ? 200 : 404,
+        statusText: ok ? 'OK' : 'Not Found',
         text: async () =>
           ok && String(url).includes('/api/features') ? JSON.stringify(CONFIG) : '{}',
       } as unknown as Response),
