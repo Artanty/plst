@@ -17,22 +17,38 @@ const BASE = '/api/library';
 const BOOTSTRAP_PATH = `${BASE}/bootstrap?limit=50&offset=0`;
 
 // The aggregate request is also the backend's readiness check: after a wake the edge
-// answers while the app behind it is still warming (found live, HAR 2026-12-27: HEAD /
-// 200 but every replay timed out). A failure that means "not really ready" (network
-// error, timeout, 5xx) retries the SAME single request — never fans the burst out
-// against a backend we have not confirmed. Only a backend that ANSWERED (any 4xx —
-// e.g. an older image without /bootstrap returning 404) releases the fallback.
+// answers while the app behind it is still warming (found live, HARs 2026-12-27: HEAD /
+// 200 within seconds, the first real reply minutes later). A failure that means "not
+// really ready" (network error, timeout, 5xx) retries the SAME single request for the
+// whole budget — never fans the burst out against a backend we have not confirmed.
+// Only a backend that ANSWERED (any 4xx — e.g. an older image 404ing /bootstrap)
+// releases the separate-endpoint fallback. A budget spent with no reply at all ends in
+// a clean give-up error, NOT a fan-out: nine doomed requests per gate episode were
+// the storm the cold boot kept dying to.
 const DEFAULT_RETRY_DELAYS = [3000, 3000, 5000, 5000];
+const RETRY_DELAY_MAX = 10000;
+const DEFAULT_BUDGET_MS = 240000;
 
 let retryDelays = DEFAULT_RETRY_DELAYS;
+let budgetMs = DEFAULT_BUDGET_MS;
 let sections: Record<string, unknown> | null = null;
 let primeUser: number | null = null;
 let prime: Promise<void> | null = null;
+let gaveUp = false;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+export const BOOTSTRAP_GAVE_UP_MESSAGE =
+  'the plst backend did not answer for several minutes after waking — it may still be cold. Refresh the page to try again.';
+
+/** True when the budget ran out without the backend EVER replying: no request may fan out. */
+export function bootstrapGaveUp(): boolean {
+  return gaveUp;
+}
+
 /** One aggregate fetch with the retry policy above. Never rejects. */
 async function runPrime(userId: number): Promise<void> {
+  const startedAt = Date.now();
   for (let attempt = 0; ; attempt++) {
     try {
       const data = await apiFetch<Record<string, unknown>>(BOOTSTRAP_PATH, { userId });
@@ -42,11 +58,13 @@ async function runPrime(userId: number): Promise<void> {
       // A 4xx is a REPLY: the backend is up (an older image 404s /bootstrap). It is safe —
       // and correct — to let every resource fall back to its own separate endpoint.
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) return;
-      // No reply, or a 5xx: we do not know the backend is usable. Retry the ONE request
-      // (bounded), then give up — the resources' fallback then runs, same as before.
-      const delay = retryDelays[attempt];
-      if (delay === undefined) return;
-      await sleep(delay);
+      // No reply, or a 5xx. Keep poking the ONE aggregate within the budget; a single
+      // request every few seconds is a load a warming container can actually absorb.
+      if (Date.now() - startedAt >= budgetMs) {
+        gaveUp = true; // terminal: resources surface the error, nothing fans out
+        return;
+      }
+      await sleep(Math.min(retryDelays[attempt] ?? RETRY_DELAY_MAX, RETRY_DELAY_MAX));
     }
   }
 }
@@ -103,10 +121,12 @@ export function consumeBootstrapSection<T>(path: string, userId: number): T | un
   return value;
 }
 
-/** Test hook: forget the prime so each spec starts cold (and pin fast retry delays). */
-export function resetBootstrapForTests(delays?: number[]): void {
+/** Test hook: forget the prime so each spec starts cold (and pin fast retries/budget). */
+export function resetBootstrapForTests(delays?: number[], budget?: number): void {
   sections = null;
   primeUser = null;
   prime = null;
+  gaveUp = false;
   retryDelays = delays ?? DEFAULT_RETRY_DELAYS;
+  budgetMs = budget ?? DEFAULT_BUDGET_MS;
 }

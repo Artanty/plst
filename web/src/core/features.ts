@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { featBaseUrl } from '../config';
-import { consumeBootstrapSection, primeBootstrap } from './bootstrap';
+import { bootstrapGaveUp, consumeBootstrapSection, primeBootstrap } from './bootstrap';
 import { apiFetch } from './http';
 import { useSession } from './session';
 
@@ -142,6 +142,9 @@ function fetchFeaturesConfig(userId?: number): Promise<FeaturesConfig> {
         await primeBootstrap(userId);
         const seeded = consumeBootstrapSection<FeaturesConfig>('/api/features', userId);
         if (seeded) return seeded;
+        // The budget ran out without the backend EVER replying: do NOT fire another
+        // request into an unconfirmed backend — the slot just stays unrendered.
+        if (bootstrapGaveUp()) throw new Error('bootstrap gave up: backend never replied');
       }
       // Fallback: the separate endpoint — now through apiFetch, i.e. gated. A plain fetch
       // here fired UNGATED at boot (found live in the HAR: a raw 503 while the backend
@@ -150,7 +153,8 @@ function fetchFeaturesConfig(userId?: number): Promise<FeaturesConfig> {
     })().catch((err: unknown) => {
       // A cold-boot failure must not poison the whole session: forget the cached
       // rejection so a later mount can retry (the gate will have woken the backend).
-      configPromise = null;
+      // EXCEPT the terminal give-up: no retry may fan out for the rest of this page load.
+      if (!bootstrapGaveUp()) configPromise = null;
       throw err;
     });
   }

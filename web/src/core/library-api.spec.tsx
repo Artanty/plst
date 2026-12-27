@@ -259,8 +259,8 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
     expect(result.current.songs.data).toEqual(BOOT.songs);
   });
 
-  it('gives up retrying after the budget and only then falls back to the separate endpoints', async () => {
-    resetBootstrapForTests([0]); // one retry, then give up
+  it('budget spent with NO backend reply ever: a clean error, zero fan-out — no storm', async () => {
+    resetBootstrapForTests([0], 0); // zero budget: give up after the first no-reply
     fetchMock.mockImplementation((url: unknown) =>
       String(url).includes('/bootstrap')
         ? Promise.reject(new TypeError('Failed to fetch'))
@@ -271,11 +271,14 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(callsTo('/bootstrap')).toHaveLength(2); // initial + the single retry
-    // Budget spent: the resources finally use their own endpoints.
-    expect(callsTo('/users')).toHaveLength(1);
-    expect(callsTo('/songs?')).toHaveLength(1);
-    expect(result.current.users.data).toEqual({});
+    expect(callsTo('/bootstrap')).toHaveLength(1);
+    // The terminal give-up is the whole point: NOT ONE separate request leaves.
+    for (const p of ['/users', '/me', '/notifications', '/imports/pending', '/genres', '/artists', '/albums', '/playlists', '/songs?', '/api/features']) {
+      expect(callsTo(p)).toHaveLength(0);
+    }
+    expect(result.current.users.data).toBeNull();
+    expect(result.current.users.loading).toBe(false);
+    expect(result.current.users.error).toMatch(/backend did not answer/);
   });
 });
 

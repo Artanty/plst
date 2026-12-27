@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { consumeBootstrapSection, primeBootstrap } from './bootstrap';
+import {
+  bootstrapGaveUp,
+  BOOTSTRAP_GAVE_UP_MESSAGE,
+  consumeBootstrapSection,
+  primeBootstrap,
+} from './bootstrap';
 import { apiFetch, errorText } from './http';
 
 /**
@@ -52,6 +57,13 @@ export function useResource<T>(
         if (seeded !== undefined) {
           setData(seeded);
           setError(null);
+          setLoading(false);
+          return;
+        }
+        // The budget ran out without the backend EVER replying: surface one clean error
+        // instead of fanning the burst out into a backend we could not confirm.
+        if (bootstrapGaveUp()) {
+          setError(BOOTSTRAP_GAVE_UP_MESSAGE);
           setLoading(false);
           return;
         }
