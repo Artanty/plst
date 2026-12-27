@@ -231,15 +231,21 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
 
   it('retries the ONE aggregate when the backend gives no reply — never fans the burst out blind', async () => {
     resetBootstrapForTests([0, 0]);
-    // The just-woken container: the aggregate dies as a network error twice, then the
-    // app behind the edge finishes warming and answers.
-    let bootstrapCalls = 0;
-    fetchMock.mockImplementation((url: unknown) => {
+    // The just-woken container: the aggregate (a PREFLIGHTED request, x-user-id header)
+    // dies as a network error twice while warming; the classify probe (a simple GET,
+    // no headers) reads a 503 each time — not a 4xx, so the retry loop continues —
+    // then the app behind the edge finishes warming and answers.
+    let gatedCalls = 0;
+    fetchMock.mockImplementation((url: unknown, init?: RequestInit) => {
       if (String(url).includes('/bootstrap')) {
-        bootstrapCalls += 1;
-        return bootstrapCalls <= 2
-          ? Promise.reject(new TypeError('Failed to fetch'))
-          : Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(BOOT) } as unknown as Response);
+        if ((init?.headers as Record<string, string> | undefined)?.['x-user-id']) {
+          gatedCalls += 1;
+          return gatedCalls <= 2
+            ? Promise.reject(new TypeError('Failed to fetch'))
+            : Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(BOOT) } as unknown as Response);
+        }
+        // the classify probe: still cold, 503 is not a 4xx → keep retrying
+        return Promise.resolve({ ok: false, status: 503, statusText: 'Service Unavailable', text: async () => '' } as unknown as Response);
       }
       return Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' } as unknown as Response);
     });
@@ -250,13 +256,42 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    // THREE aggregate attempts, zero separate requests — the storm never left.
-    expect(callsTo('/bootstrap')).toHaveLength(3);
+    // THREE gated aggregate attempts + two classify probes, zero separate requests.
+    expect(gatedCalls).toBe(3);
     for (const p of ['/users', '/me', '/notifications', '/imports/pending', '/genres', '/artists', '/albums', '/playlists', '/songs?', '/api/features']) {
       expect(callsTo(p)).toHaveLength(0);
     }
     expect(result.current.users.data).toEqual(BOOT.users);
     expect(result.current.songs.data).toEqual(BOOT.songs);
+  });
+
+  it('a preflight-eaten 404 (old image, no /bootstrap): classify probe falls back AT ONCE — no budget churn', async () => {
+    // Found live: an older backend answers OPTIONS /bootstrap with 404, the browser kills
+    // the preflighted request as a network error, and the app churned its whole retry
+    // budget against a perfectly awake backend. The classify probe (simple GET, no
+    // preflight) reads the real 404 → confirmed up → the separate endpoints take over.
+    resetBootstrapForTests([0, 0]);
+    let classifyCalls = 0;
+    fetchMock.mockImplementation((url: unknown, init?: RequestInit) => {
+      if (String(url).includes('/bootstrap')) {
+        if ((init?.headers as Record<string, string> | undefined)?.['x-user-id']) {
+          return Promise.reject(new TypeError('Failed to fetch')); // the preflight eaten
+        }
+        classifyCalls += 1;
+        return Promise.resolve({ ok: false, status: 404, statusText: 'Not Found', text: async () => 'not found' } as unknown as Response);
+      }
+      return Promise.resolve({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' } as unknown as Response);
+    });
+
+    const { result } = setup();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(classifyCalls).toBe(1);
+    // Confirmed up on the FIRST failure: the separate endpoints serve immediately.
+    expect(callsTo('/users')).toHaveLength(1);
+    expect(callsTo('/songs?')).toHaveLength(1);
+    expect(result.current.users.data).toEqual({});
   });
 
   it('budget spent with NO backend reply ever: a clean error, zero fan-out — no storm', async () => {
@@ -271,7 +306,7 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(callsTo('/bootstrap')).toHaveLength(1);
+    expect(callsTo('/bootstrap')).toHaveLength(2); // the gated attempt + its classify probe
     // The terminal give-up is the whole point: NOT ONE separate request leaves.
     for (const p of ['/users', '/me', '/notifications', '/imports/pending', '/genres', '/artists', '/albums', '/playlists', '/songs?', '/api/features']) {
       expect(callsTo(p)).toHaveLength(0);

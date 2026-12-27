@@ -46,6 +46,26 @@ export function bootstrapGaveUp(): boolean {
   return gaveUp;
 }
 
+/**
+ * A preflight can EAT a 4xx: the browser kills a preflighted request at the OPTIONS
+ * stage when the route is missing (the preflight must be 2xx — a 404 preflight is
+ * "does not pass access control check"), so an older backend without /bootstrap
+ * surfaces as a NETWORK error, never as the 404 it actually is. One SIMPLE GET
+ * (no custom headers → no preflight → any reply is readable cross-origin, the
+ * backend reflects any origin) classifies it: a 4xx means the backend is UP (an old
+ * image 404s /bootstrap; the new one demands x-user-id → 400) — either way the
+ * separate endpoints are safe. Anything else (503/timeout/reject) = still cold.
+ * Plain fetch on purpose: this must NOT ride the gate (it would be held/retried).
+ */
+async function classifyBySimpleRequest(): Promise<boolean> {
+  try {
+    const res = await fetch(BOOTSTRAP_PATH, { method: 'GET', cache: 'no-store' });
+    return res.status >= 400 && res.status < 500;
+  } catch {
+    return false;
+  }
+}
+
 /** One aggregate fetch with the retry policy above. Never rejects. */
 async function runPrime(userId: number): Promise<void> {
   const startedAt = Date.now();
@@ -58,6 +78,13 @@ async function runPrime(userId: number): Promise<void> {
       // A 4xx is a REPLY: the backend is up (an older image 404s /bootstrap). It is safe —
       // and correct — to let every resource fall back to its own separate endpoint.
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) return;
+      // A network-class failure may be the preflight eating a 4xx (found live: the old
+      // backend answers OPTIONS /bootstrap with 404 → the browser reports a network
+      // error → the app churned its whole 4-minute budget against a perfectly awake
+      // backend). Classify with one simple GET before spending any budget.
+      if (err instanceof ApiError && err.status === 0 && (await classifyBySimpleRequest())) {
+        return; // backend answered 4xx on the real request: confirmed up → fall back
+      }
       // No reply, or a 5xx. Keep poking the ONE aggregate within the budget; a single
       // request every few seconds is a load a warming container can actually absorb.
       if (Date.now() - startedAt >= budgetMs) {
