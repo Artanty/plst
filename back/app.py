@@ -24,6 +24,7 @@ from url_parser import from_form  # noqa: E402
 REQUEST_LOG_SKIP_PREFIXES = [f"{API_PREFIX}/get-updates"]
 
 
+
 class ApiError(Exception):
     """An HTTP error whose body is the message as text/plain (parity of node's HttpError)."""
 
