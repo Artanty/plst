@@ -39,7 +39,20 @@ export function installFeatGateConfig(): void {
       { on: 'ERROR', trigger: 503 },
       { on: 'NETWORK' },
     ],
-    recovery: { event: 'wake-up', payload: { target: gateWakeTarget(), project: 'plst' } },
+    recovery: {
+      event: 'wake-up',
+      payload: {
+        target: gateWakeTarget(),
+        project: 'plst',
+        // wake-up v5 readiness probe: a PREFLIGHTED GET /healthz with the same header
+        // the app's real traffic sends. Until v5 the wake resolved on `HEAD /` 200 —
+        // which the snapdeploy EDGE answers while the app behind it still cannot
+        // serve (found live, HARs 2026-12-27: "awake" on a lie, every replay died,
+        // new episode per retry). With the probe, resolve means a request of the
+        // app's own class genuinely succeeded — the gate's replay then lands.
+        probe: { path: '/healthz', method: 'GET', headers: { 'x-user-id': '1' } },
+      },
+    },
     // bus default is 5s; a snapdeploy cold start runs ~3 min — keep above wake-up's budget
     timeoutMs: 200000,
     // http-gate v3: ONE cheap /healthz probe before the app's first product request.

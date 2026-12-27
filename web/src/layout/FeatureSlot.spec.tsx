@@ -133,7 +133,7 @@ describe('FeatureSlot', () => {
 });
 
 describe('bootstrap (pre-backend) slots', () => {
-  it('bootstrapFeatures builds app-init wake-up v2, the auth row + app-infra script-only rows', () => {
+  it('bootstrapFeatures builds app-init wake-up v5, the auth row + app-infra script-only rows', () => {
     expect(bootstrapFeatures('')).toEqual([]);
     expect(bootstrapFeatures('https://feat.example//')).toEqual([
       {
@@ -141,7 +141,7 @@ describe('bootstrap (pre-backend) slots', () => {
         id: 'wake-up',
         element: 'wake-server',
         baseUrl: 'https://feat.example',
-        version: 'v2',
+        version: 'v5',
         namespace: 'js-web',
       },
       {
@@ -168,7 +168,7 @@ describe('bootstrap (pre-backend) slots', () => {
     const { container } = mount(<FeatureSlot slot="app-init" attrs={{ target: 'https://back.example', project: 'plst' }} />,
     );
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
-    expect(injectedScripts()[0].getAttribute('src')).toBe('https://feat.example/wake-up/v2/js-web/');
+    expect(injectedScripts()[0].getAttribute('src')).toBe('https://feat.example/wake-up/v5/js-web/');
     injectedScripts()[0].dispatchEvent(new Event('load'));
     const el = await vi.waitFor(() => {
       const found = container.querySelector('wake-server');

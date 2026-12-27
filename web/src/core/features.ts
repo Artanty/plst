@@ -64,7 +64,7 @@ export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
       id: 'wake-up',
       element: 'wake-server',
       baseUrl: featUrl,
-      version: 'v2',
+      version: 'v5',
       namespace: 'js-web',
     },
     {
