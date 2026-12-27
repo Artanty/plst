@@ -25,7 +25,23 @@ declare global {
   }
 }
 
+/**
+ * The noy proxy (wake-up mode=noy): the always-on VDS service wakes the snapdeploy
+ * backend SERVER-SIDE — one browser request, the wake POST and the readiness polling
+ * (GET <target>, no CORS layer involved) both happen on the VDS, and the browser just
+ * waits for `{request: "completed", wake: {awake: true, …}}`. lang@web has used this
+ * pattern against its own snapdeploy back all along (works in production); plst's
+ * browser-side wake fought CORS preflight failures against the warming app (the
+ * 2026-12-27 console logs). Build-time row: safe PRJ_THRU_URL, baked by vite define.
+ * Empty (dev/local, or a missing row) → the DIRECT wake below as fallback.
+ */
+export function thruBaseUrl(): string {
+  const v2 = (import.meta.env.PRJ_THRU_URL as string | undefined) ?? '';
+  return (v2 || ((import.meta.env.THRU_URL as string | undefined) ?? '')).replace(/\/+$/, '');
+}
+
 export function installFeatGateConfig(): void {
+  const thru = thruBaseUrl();
   window.FEAT_GATE_CONFIG = {
     // Both rules: while the snapdeploy container sleeps, simple GETs get a readable
     // 503, but our preflighted calls (x-user-id / content-type) die as network errors
@@ -41,17 +57,24 @@ export function installFeatGateConfig(): void {
     ],
     recovery: {
       event: 'wake-up',
-      payload: {
-        target: gateWakeTarget(),
-        project: 'plst',
-        // wake-up v5 readiness probe: a PREFLIGHTED GET /healthz with the same header
-        // the app's real traffic sends. Until v5 the wake resolved on `HEAD /` 200 —
-        // which the snapdeploy EDGE answers while the app behind it still cannot
-        // serve (found live, HARs 2026-12-27: "awake" on a lie, every replay died,
-        // new episode per retry). With the probe, resolve means a request of the
-        // app's own class genuinely succeeded — the gate's replay then lands.
-        probe: { path: '/healthz', method: 'GET', headers: { 'x-user-id': '1' } },
-      },
+      payload: thru
+        ? {
+            // lang's proven pattern (wake-up v5 mode=noy): noy wakes + polls the
+            // /healthz URL server-side within its budget, the browser makes ONE
+            // request total and never touches the warming backend.
+            target: `${gateWakeTarget()}/healthz`,
+            mode: 'noy',
+            proxy: thru,
+            project: 'plst',
+          }
+        : {
+            // No proxy baked: direct wake with the v5 PREFLIGHTED probe — resolve only
+            // when a request of the app's own class genuinely succeeds (HEAD / 200
+            // from the edge is a lie; found live, HARs 2026-12-27).
+            target: gateWakeTarget(),
+            project: 'plst',
+            probe: { path: '/healthz', method: 'GET', headers: { 'x-user-id': '1' } },
+          },
     },
     // bus default is 5s; a snapdeploy cold start runs ~3 min — keep above wake-up's budget
     timeoutMs: 200000,

@@ -18,6 +18,7 @@ if (process.env.VITEST) {
   process.env.PRJ_PLST_BACK_URL = '';
   process.env.PRJ_PLST_FEAT_URL = '';
   process.env.PRJ_AU_BACK_URL = '';
+  process.env.PRJ_THRU_URL = '';
   process.env.BACK_URL = '';
   process.env.FEAT_BACK_URL = '';
 }
@@ -81,6 +82,7 @@ export default defineConfig(({ command, mode }) => ({
     'import.meta.env.PRJ_PLST_BACK_URL': JSON.stringify(process.env.PRJ_PLST_BACK_URL ?? process.env.BACK_URL ?? ''),
     'import.meta.env.PRJ_PLST_FEAT_URL': JSON.stringify(process.env.PRJ_PLST_FEAT_URL ?? process.env.FEAT_BACK_URL ?? ''),
     'import.meta.env.PRJ_AU_BACK_URL': JSON.stringify(process.env.PRJ_AU_BACK_URL ?? ''),
+    'import.meta.env.PRJ_THRU_URL': JSON.stringify(process.env.PRJ_THRU_URL ?? process.env.THRU_URL ?? ''),
     'import.meta.env.TAG_VERSION': JSON.stringify(process.env.TAG_VERSION ?? devTagVersion()),
   },
   server: {
