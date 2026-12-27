@@ -52,10 +52,10 @@
   </fieldset>
 
   <script>
-    // The feat host is prod; the au back URL must be edited to the VDS value on deploy
-    // (or baked here by the deploy workflow later). Local alt: http://127.0.0.1:5000
+    // The feat host is prod; au@back lives on the VDS behind the sslip nginx route.
+    // Local dev alternatives: FEAT_HOST http://127.0.0.1:5000, AU_BACK_URL http://localhost:3204.
     var FEAT_HOST = 'https://feat.twc1.net';
-    var AU_BACK_URL = 'http://localhost:3204';
+    var AU_BACK_URL = 'https://87-249-53-180.sslip.io/au';
 
     document.getElementById('feat-host').textContent = FEAT_HOST;
     document.getElementById('au-host').textContent = AU_BACK_URL;
