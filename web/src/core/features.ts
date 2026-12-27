@@ -41,6 +41,11 @@ export interface FeaturesConfig {
  *   visit, against a rate-limited API.)
  * - `app-infra` — script-only features, no element: the bus (request/reply transport),
  *   the gate config's recovery provider target is set in core/feat-gate.ts.
+ *   http-gate is v4: per-rule recovery — the 401 rule recovers via `auth.refresh`
+ *   (feat auth), 503/NETWORK keep the global wake-up.
+ * - `auth` — the feat auth element (`<auth-login>`): login UI + session storage +
+ *   the gate's 401 recovery provider. Its `au-back-url` attr (build-time, from
+ *   PRJ_AU_BACK_URL) is passed by the FeatureSlot mount in Shell.
  */
 export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
   featUrl = featUrl.replace(/\/+$/, '');
@@ -62,9 +67,17 @@ export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
       version: 'v2',
       namespace: 'js-web',
     },
+    {
+      slot: 'auth',
+      id: 'auth',
+      element: 'auth-login',
+      baseUrl: featUrl,
+      version: 'v1',
+      namespace: 'js-web',
+    },
     row('bus', 'v1'),
     row('global-loading', 'v1'),
-    row('http-gate', 'v3'),
+    row('http-gate', 'v4'),
   ];
 }
 

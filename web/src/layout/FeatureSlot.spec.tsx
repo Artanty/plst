@@ -131,7 +131,7 @@ describe('FeatureSlot', () => {
 });
 
 describe('bootstrap (pre-backend) slots', () => {
-  it('bootstrapFeatures builds the app-init wake-up v2 row + app-infra script-only rows', () => {
+  it('bootstrapFeatures builds app-init wake-up v2, the auth row + app-infra script-only rows', () => {
     expect(bootstrapFeatures('')).toEqual([]);
     expect(bootstrapFeatures('https://feat.example//')).toEqual([
       {
@@ -142,9 +142,17 @@ describe('bootstrap (pre-backend) slots', () => {
         version: 'v2',
         namespace: 'js-web',
       },
+      {
+        slot: 'auth',
+        id: 'auth',
+        element: 'auth-login',
+        baseUrl: 'https://feat.example',
+        version: 'v1',
+        namespace: 'js-web',
+      },
       { slot: 'app-infra', id: 'bus', baseUrl: 'https://feat.example', version: 'v1', namespace: 'js-web' },
       { slot: 'app-infra', id: 'global-loading', baseUrl: 'https://feat.example', version: 'v1', namespace: 'js-web' },
-      { slot: 'app-infra', id: 'http-gate', baseUrl: 'https://feat.example', version: 'v3', namespace: 'js-web' },
+      { slot: 'app-infra', id: 'http-gate', baseUrl: 'https://feat.example', version: 'v4', namespace: 'js-web' },
     ]);
   });
 
@@ -179,7 +187,7 @@ describe('bootstrap (pre-backend) slots', () => {
     expect(injectedScripts().map((s) => s.getAttribute('src'))).toEqual([
       'https://feat.example/bus/v1/js-web/',
       'https://feat.example/global-loading/v1/js-web/',
-      'https://feat.example/http-gate/v3/js-web/',
+      'https://feat.example/http-gate/v4/js-web/',
     ]);
     injectedScripts().forEach((s) => s.dispatchEvent(new Event('load')));
     expect(container.textContent).toBe(''); // their side effects ARE the feature

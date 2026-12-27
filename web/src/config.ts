@@ -40,6 +40,17 @@ export function featBaseUrl(): string {
 }
 
 /**
+ * The au@back auth backend (build-time, web/.env PRJ_AU_BACK_URL) — the feat `auth`
+ * element's `au-back-url` attribute and the login/refresh calls all point here.
+ * Uniform platform env name (every consuming project adds the same row). Empty =
+ * auth feature dormant (the element renders its error state, the 401 gate rule is
+ * still safe: no provider → episode fails → parked requests settle with their 401).
+ */
+export function auBackUrl(): string {
+  return ((import.meta.env.PRJ_AU_BACK_URL as string | undefined) ?? '').replace(/\/+$/, '');
+}
+
+/**
  * Build-time app version — the git tag being deployed (`TAG_VERSION` env).
  *
  * The `export const TAG_VERSION = '...';` line format is load-bearing: the deploy workflow's

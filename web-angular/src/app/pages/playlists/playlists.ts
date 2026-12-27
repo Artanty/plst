@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LibraryApi } from '../../core/library-api';
@@ -10,6 +10,7 @@ import { Loader } from '../../layout/loader';
   selector: 'app-playlists-page',
   imports: [FormsModule, RouterLink, Loader],
   templateUrl: './playlists.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './playlists.scss',
 })
 export class PlaylistsPage {

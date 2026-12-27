@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LibraryApi } from '../../core/library-api';
 import { notificationText, timeAgo } from '../../core/format';
@@ -8,6 +8,7 @@ import { Loader } from '../../layout/loader';
   selector: 'app-notifications-page',
   imports: [RouterLink, Loader],
   templateUrl: './notifications.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './notifications.scss',
 })
 export class NotificationsPage {
@@ -24,7 +25,11 @@ export class NotificationsPage {
   }
 
   /** Where a notification wants to take you, or null when it is only a message. */
-  protected link(n: { playlist_id: number | null; import_id: number | null; type: string }): (string | number)[] | null {
+  protected link(n: {
+    playlist_id: number | null;
+    import_id: number | null;
+    type: string;
+  }): (string | number)[] | null {
     if (n.import_id) return ['/imports'];
     if (n.playlist_id) return ['/playlists', n.playlist_id];
     return null;

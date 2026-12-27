@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { httpResource } from '@angular/common/http';
@@ -14,6 +14,7 @@ import { Loader } from '../../layout/loader';
   selector: 'app-imports-page',
   imports: [FormsModule, Loader],
   templateUrl: './imports.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './imports.scss',
 })
 export class ImportsPage {
@@ -37,7 +38,14 @@ export class ImportsPage {
   protected readonly excluded = signal<Set<number>>(new Set());
 
   protected readonly detail = httpResource<{
-    import: { id: number; source_label: string | null; page_url: string | null; track_count: number; new_song_count: number; created_at: number };
+    import: {
+      id: number;
+      source_label: string | null;
+      page_url: string | null;
+      track_count: number;
+      new_song_count: number;
+      created_at: number;
+    };
     tracks: (Song & { isNew: boolean })[];
   }>(() => {
     // Both are read on purpose: the tick makes a created playlist refresh this view.
@@ -90,7 +98,9 @@ export class ImportsPage {
     if (id === null || this.busy()) return;
     const tracks = this.detail.value()?.tracks ?? [];
     const excluded = this.excluded();
-    const songIds = excluded.size ? tracks.filter((t) => !excluded.has(t.id)).map((t) => t.id) : undefined;
+    const songIds = excluded.size
+      ? tracks.filter((t) => !excluded.has(t.id)).map((t) => t.id)
+      : undefined;
     const chosen = songIds ?? tracks.filter((t) => t.isNew).map((t) => t.id);
     if (!chosen.length) {
       this.message.set('Nothing selected — deselect nothing, or pick at least one track.');

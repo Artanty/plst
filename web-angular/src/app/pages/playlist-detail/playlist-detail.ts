@@ -1,4 +1,12 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { httpResource } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
@@ -13,6 +21,7 @@ import { Loader } from '../../layout/loader';
   selector: 'app-playlist-detail',
   imports: [FormsModule, RouterLink, Loader],
   templateUrl: './playlist-detail.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './playlist-detail.scss',
 })
 export class PlaylistDetailPage {
@@ -27,7 +36,10 @@ export class PlaylistDetailPage {
   /** Bound by withComponentInputBinding() from the :id route segment — no snapshot needed. */
   protected readonly id = input.required<number>();
 
-  protected readonly data = httpResource<{ playlist: PlaylistDetail; collaborators: Collaborator[] }>(() => {
+  protected readonly data = httpResource<{
+    playlist: PlaylistDetail;
+    collaborators: Collaborator[];
+  }>(() => {
     this.api.reloadTick();
     return `/api/library/playlists/${this.id()}`;
   });
@@ -64,7 +76,9 @@ export class PlaylistDetailPage {
   private readonly latchedError = signal<unknown>(null);
 
   /** True only for a first load; stays false once this resource has failed. */
-  protected readonly showLoading = computed(() => this.data.isLoading() && this.latchedError() === null);
+  protected readonly showLoading = computed(
+    () => this.data.isLoading() && this.latchedError() === null,
+  );
 
   protected readonly loadError = computed(() => this.latchedError() as { message?: string } | null);
 
@@ -164,7 +178,9 @@ export class PlaylistDetailPage {
         this.busy.set(false);
         this.picked.set(new Set());
         this.pickerQuery.set('');
-        this.message.set(`Added ${res.added} track(s). ${res.notifiedUsers} collaborator(s) notified.`);
+        this.message.set(
+          `Added ${res.added} track(s). ${res.notifiedUsers} collaborator(s) notified.`,
+        );
         this.api.refresh();
       },
       error: (err) => {
@@ -213,7 +229,9 @@ export class PlaylistDetailPage {
   protected readonly export = signal<YoutubeExport | null>(null);
   protected readonly matchingAll = signal(false);
 
-  protected readonly matchedCount = computed(() => this.items().filter((i) => i.song.yt_video_id).length);
+  protected readonly matchedCount = computed(
+    () => this.items().filter((i) => i.song.yt_video_id).length,
+  );
 
   protected matchOne(songId: number): void {
     if (this.busy() || this.matchingAll()) return;
@@ -292,7 +310,9 @@ export class PlaylistDetailPage {
       await navigator.clipboard.writeText(report.text);
       this.message.set(`✓ copied ${report.matched} link(s)`);
     } catch (err) {
-      this.message.set(`could not use the clipboard (${(err as Error)?.name ?? 'unknown'}) — select the text instead`);
+      this.message.set(
+        `could not use the clipboard (${(err as Error)?.name ?? 'unknown'}) — select the text instead`,
+      );
     }
   }
 }

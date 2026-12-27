@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 
 /**
  * The explicit "something is loading" element: a CSS spinner plus a label, announced politely via
@@ -13,6 +13,7 @@ import { Component, input } from '@angular/core';
       {{ label() }}
     </p>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .loader {

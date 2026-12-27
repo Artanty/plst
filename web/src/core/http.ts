@@ -66,6 +66,10 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (path.startsWith(LIBRARY_PREFIX) && options.userId !== undefined) {
     headers['x-user-id'] = String(options.userId);
   }
+  // NOTE: no Authorization header here by design — the feat auth element's
+  // auto-header wrapper injects it at SEND time (below the http-gate), so gate
+  // replays after a refresh carry the CURRENT token. Baking it into these headers
+  // would replay stale (spec/auth.md, found live in the first E2E).
   if (options.body !== undefined) headers['content-type'] = 'application/json';
 
   const transport = window.featGate?.request ?? fetch;

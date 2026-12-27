@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import './shell.scss';
-import { apiBase, apiVersion } from '../config';
+import { apiBase, apiVersion, auBackUrl } from '../config';
 import { useLibraryApi } from '../core/library-api';
 import { useSession } from '../core/session';
 import { storedTheme, toggleTheme, type Theme } from '../core/theme';
@@ -124,6 +124,13 @@ export function Shell({ children }: { children: ReactNode }) {
             global-loading (blocking backdrop while a recovery runs), http-gate (routes
             apiFetch traffic, config in core/feat-gate.ts). */}
         <FeatureSlot slot="app-infra" />
+
+        {/* Login/session chrome (feat auth v1): renders the signed-in badge or the
+            login form, keeps tokens in localStorage, serves auth.session/auth.refresh
+            on the bus (the gate's 401 recovery). auto-header makes the element inject
+            Authorization at SEND time (below the gate) — apiFetch must NOT set it
+            itself or gate replays would carry a stale token (spec/auth.md). */}
+        <FeatureSlot slot="auth" attrs={{ 'au-back-url': auBackUrl(), 'auto-header': auBackUrl() }} />
 
         {/* Remote feat web-component, mounted via the slot pattern: the features config
             (GET /api/features) decides what loads here; the attrs are build-time values. */}

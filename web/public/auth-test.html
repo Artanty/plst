@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>auth feat — prod check</title>
+  <!--
+    Vanilla fake app for the auth-feat prod check (plan: auth gate slot + auth feat +
+    au@back on the VDS). Ships verbatim with the plst build — this file is served as a
+    real file at https://plist.twc1.net/auth-test.html (the SPA .htaccess rewrite only
+    catches non-files). No build step, no framework: if this page can be auth-gated,
+    any app can.
+
+    Flow under test:
+    1. <auth-login> (feat auth v1) logs in against au@back (AU_BACK_URL below —
+       replace with the VDS url when set) and stores the tokens.
+    2. The gated call goes through window.featGate.request (http-gate v4): a 401 parks
+       the request, the gate requests 'auth.refresh' on the bus, the element refreshes
+       (or re-opens its login form), the request replays once.
+    3. "corrupt token" forces the 401 path on demand.
+  -->
+  <style>
+    body { font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: 24px; max-width: 640px; }
+    fieldset { border: 1px solid #999; border-radius: 8px; margin-bottom: 16px; }
+    button { font: inherit; margin: 2px 4px 2px 0; padding: 4px 10px; }
+    pre { background: #f4f4f4; padding: 8px; border-radius: 6px; overflow: auto; min-height: 1.5em; }
+    .ok { color: #2e7d32; } .err { color: #c62828; }
+    header { font-size: 12px; color: #666; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <header>feat auth prod check — bus + http-gate v4 + auth v1 from
+    <span id="feat-host"></span>, au@back at <span id="au-host"></span></header>
+
+  <fieldset>
+    <legend>auth (feat slot)</legend>
+    <!-- auto-header: the element injects Authorization at SEND time (below the gate),
+         so gate replays after a refresh carry the NEW token. Never set the header
+         yourself on matched URLs — a baked-in header replays stale. -->
+    <auth-login id="auth" au-back-url="" auto-header=""></auth-login>
+    <div><button id="show-session">session (bus auth.session)</button></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>gated calls (window.featGate.request)</legend>
+    <div>
+      <button id="call-profile">GET /auth-token/profile</button>
+      <button id="corrupt">corrupt access token</button>
+      <button id="restore">restore token</button>
+    </div>
+    <pre id="out">—</pre>
+  </fieldset>
+
+  <script>
+    // The feat host is prod; the au back URL must be edited to the VDS value on deploy
+    // (or baked here by the deploy workflow later). Local alt: http://127.0.0.1:5000
+    var FEAT_HOST = 'https://feat.twc1.net';
+    var AU_BACK_URL = 'http://localhost:3204';
+
+    document.getElementById('feat-host').textContent = FEAT_HOST;
+    document.getElementById('au-host').textContent = AU_BACK_URL;
+    document.getElementById('auth').setAttribute('au-back-url', AU_BACK_URL);
+    document.getElementById('auth').setAttribute('auto-header', AU_BACK_URL);
+
+    // http-gate v4 config — same shape the real app installs (core/feat-gate.ts),
+    // plus the 401 rule with its per-rule recovery. No wake-up here: this page's
+    // only target (au@back) does not sleep.
+    window.FEAT_GATE_CONFIG = {
+      rules: [
+        { on: 'ERROR', trigger: 401, recovery: { event: 'auth.refresh', timeoutMs: 60000 } },
+        { on: 'NETWORK' },
+      ],
+      recovery: { event: 'auth.refresh' },
+      timeoutMs: 60000,
+    };
+  </script>
+
+  <script>
+    // Load order matters only for config-before-gate; the features themselves tolerate
+    // any order (bus poll pattern). Plain sequential script tags, no framework.
+    ['bus/v2/', 'http-gate/v4/', 'auth/v1/'].forEach(function (path) {
+      var s = document.createElement('script');
+      s.src = FEAT_HOST + '/' + path + 'js-web/';
+      document.head.appendChild(s);
+    });
+  </script>
+
+  <script>
+    var out = document.getElementById('out');
+    function log(text, cls) {
+      out.textContent = text;
+      out.className = cls || '';
+    }
+
+    document.getElementById('show-session').addEventListener('click', function () {
+      window.featBus.request('auth.session', {}, { timeoutMs: 2000 }).then(function (s) {
+        log(s && s.accessToken ? 'signed in: ' + (s.userName || '(no name)') : 'signed out', 'ok');
+      }, function (e) {
+        log('auth.session failed: ' + JSON.stringify(e), 'err');
+      });
+    });
+
+    function gated(method, path, body) {
+      // NO Authorization header here — the auth element's auto-header wrapper adds it
+      // at send time (fresh token on every gate replay).
+      var headers = { 'Content-Type': 'application/json' };
+      var transport = (window.featGate && window.featGate.request) || fetch;
+      log('… ' + method + ' ' + path);
+      return transport(AU_BACK_URL + path, {
+        method: method,
+        headers: headers,
+        body: body ? JSON.stringify(body) : undefined,
+      }).then(function (resp) {
+        return resp.json().catch(function () { return {}; }).then(function (data) {
+          log('HTTP ' + resp.status + ' ' + JSON.stringify(data).slice(0, 400), resp.ok ? 'ok' : 'err');
+        });
+      }, function (e) {
+        log('transport error: ' + e, 'err');
+      });
+    }
+
+    document.getElementById('call-profile').addEventListener('click', function () {
+      gated('POST', '/auth-token/profile');
+    });
+
+    // demo the recovery: break the stored token, the profile call 401s, the gate
+    // parks it, auth.refresh fixes the session (refresh — or the login form), replay
+    var realToken = null;
+    document.getElementById('corrupt').addEventListener('click', function () {
+      realToken = localStorage.getItem('accessToken');
+      if (!realToken) return log('not signed in — sign in first', 'err');
+      localStorage.setItem('accessToken', realToken.slice(0, -4) + 'xxxx');
+      log('access token corrupted — press "GET /auth-token/profile"');
+    });
+    document.getElementById('restore').addEventListener('click', function () {
+      if (!realToken) return log('nothing to restore', 'err');
+      localStorage.setItem('accessToken', realToken);
+      log('token restored');
+    });
+
+    document.getElementById('auth').addEventListener('auth-signed-in', function (e) {
+      log('auth-signed-in: ' + (e.detail.userName || ''), 'ok');
+    });
+    document.getElementById('auth').addEventListener('auth-signed-out', function () {
+      log('auth-signed-out');
+    });
+  </script>
+</body>
+</html>

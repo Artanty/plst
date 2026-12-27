@@ -32,6 +32,10 @@ export function installFeatGateConfig(): void {
     // because the sleeping edge does not answer CORS preflights — seen live in the
     // plist.twc1.net HAR. http-gate understands both.
     rules: [
+      // http-gate v4 per-rule recovery: an expired token is fixed by the feat auth
+      // element (featBus 'auth.refresh' — refresh, or re-login) — NOT by waking the
+      // backend. The bus default timeout would cut a human login short; 60s covers it.
+      { on: 'ERROR', trigger: 401, recovery: { event: 'auth.refresh', timeoutMs: 60000 } },
       { on: 'ERROR', trigger: 503 },
       { on: 'NETWORK' },
     ],

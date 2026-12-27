@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject } from '@angular/core';
+import { Component, computed, effect, inject, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { appVersion } from '../core/app-version';
 import { LibraryApi } from '../core/library-api';
@@ -9,6 +9,7 @@ import { Loader } from './loader';
   selector: 'app-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Loader],
   templateUrl: './shell.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './shell.scss',
 })
 export class Shell {

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Observable, of } from 'rxjs';
 import { switchMap } from 'rxjs/operators';
@@ -12,6 +12,7 @@ import { Loader } from '../../layout/loader';
   selector: 'app-library-page',
   imports: [FormsModule, Loader],
   templateUrl: './library.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './library.scss',
 })
 export class LibraryPage {
@@ -32,7 +33,11 @@ export class LibraryPage {
   protected readonly to = computed(() => Math.min(this.api.offset() + this.page, this.total()));
 
   protected readonly hasFilters = computed(
-    () => !!this.api.query().trim() || !!this.api.albumFilter() || !!this.api.artistFilter() || !!this.api.genreFilter(),
+    () =>
+      !!this.api.query().trim() ||
+      !!this.api.albumFilter() ||
+      !!this.api.artistFilter() ||
+      !!this.api.genreFilter(),
   );
 
   protected get search(): string {
@@ -145,7 +150,9 @@ export class LibraryPage {
     if (!lists) return [];
     return [
       ...lists.mine.map((p) => ({ id: p.id, name: p.name, shared: false })),
-      ...lists.shared.filter((p) => p.can_edit).map((p) => ({ id: p.id, name: p.name, shared: true })),
+      ...lists.shared
+        .filter((p) => p.can_edit)
+        .map((p) => ({ id: p.id, name: p.name, shared: true })),
     ];
   });
 
@@ -189,17 +196,22 @@ export class LibraryPage {
     this.message.set(`matching ${plural(ids.length, 'song')}…`);
     // Sequential on purpose: each match can fan out into several YouTube searches, and firing 50 at
     // once from a browser is exactly the kind of thing that gets rate-limited into uselessness.
-    ids.reduce<Observable<unknown>>((acc, id) => acc.pipe(switchMap(() => this.api.matchSong(id))), of(null)).subscribe({
-      next: () => {
-        this.exporting.set(false);
-        this.api.refresh();
-        this.message.set(`✓ matched ${plural(ids.length, 'song')}`);
-      },
-      error: (err) => {
-        this.exporting.set(false);
-        this.message.set(errorText(err));
-      },
-    });
+    ids
+      .reduce<Observable<unknown>>(
+        (acc, id) => acc.pipe(switchMap(() => this.api.matchSong(id))),
+        of(null),
+      )
+      .subscribe({
+        next: () => {
+          this.exporting.set(false);
+          this.api.refresh();
+          this.message.set(`✓ matched ${plural(ids.length, 'song')}`);
+        },
+        error: (err) => {
+          this.exporting.set(false);
+          this.message.set(errorText(err));
+        },
+      });
   }
 
   protected exportSelected(): void {
@@ -230,7 +242,9 @@ export class LibraryPage {
     } catch (err) {
       // Non-secure contexts have no navigator.clipboard. Say so instead of leaving the user
       // clicking a button that appears broken — the textarea above is selectable either way.
-      this.message.set(`could not use the clipboard (${(err as Error)?.name ?? 'unknown'}) — select the text above instead`);
+      this.message.set(
+        `could not use the clipboard (${(err as Error)?.name ?? 'unknown'}) — select the text above instead`,
+      );
     }
   }
 }
