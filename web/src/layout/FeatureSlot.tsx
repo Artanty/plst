@@ -1,5 +1,11 @@
 import { createElement, useEffect, useState, type ReactNode } from 'react';
-import { BOOTSTRAP_FEATURES, useFeaturesConfig, type FeatureConfig } from '../core/features';
+import { featBaseUrl } from '../config';
+import {
+  BOOTSTRAP_FEATURES,
+  featHostReady,
+  useFeaturesConfig,
+  type FeatureConfig,
+} from '../core/features';
 
 /**
  * A named mount point for a remote feat web-component.
@@ -26,16 +32,24 @@ export function resetLoadedScripts() {
 function loadScript(url: string): Promise<void> {
   let promise = loadedScripts.get(url);
   if (!promise) {
-    promise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = url;
-      script.onload = () => resolve();
-      script.onerror = () => {
-        loadedScripts.delete(url); // allow a retry after e.g. a network blip
-        reject(new Error(`feature script failed to load: ${url}`));
-      };
-      document.head.appendChild(script);
-    });
+    // The feat host is a cold app: warm it (poll /manifest.json, bounded) before the
+    // first script injection, or the tag dies on the cold connection and the gate
+    // never loads. Skipped for non-feat URLs; always resolves so a warm failure
+    // still gives the script its chance.
+    const warm = url.startsWith(featBaseUrl()) ? featHostReady() : Promise.resolve();
+    promise = warm.then(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = url;
+          script.onload = () => resolve();
+          script.onerror = () => {
+            loadedScripts.delete(url); // allow a retry after e.g. a network blip
+            reject(new Error(`feature script failed to load: ${url}`));
+          };
+          document.head.appendChild(script);
+        }),
+    );
     loadedScripts.set(url, promise);
   }
   return promise;

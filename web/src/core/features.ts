@@ -33,8 +33,10 @@ export interface FeaturesConfig {
  *
  * Two slots:
  * - `app-init` — wake-up v2 in MANUAL mode: resident but dormant. It only serves bus
- *   `wake-up` requests; the http-gate sends them when apiFetch sees a 503. (v1 woke on
- *   page load — a snapdeploy wake POST per visit, against a rate-limited API.)
+ *   `wake-up` requests; the http-gate v3 sends them — proactively, when its boot
+ *   /healthz preflight fails, before any product request is sent (v2 sent them when a
+ *   product apiFetch saw a 503). (v1 woke on page load — a snapdeploy wake POST per
+ *   visit, against a rate-limited API.)
  * - `app-infra` — script-only features, no element: the bus (request/reply transport),
  *   the gate config's recovery provider target is set in core/feat-gate.ts.
  */
@@ -60,7 +62,7 @@ export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
     },
     row('bus', 'v1'),
     row('global-loading', 'v1'),
-    row('http-gate', 'v2'),
+    row('http-gate', 'v3'),
   ];
 }
 
@@ -71,6 +73,41 @@ export let BOOTSTRAP_FEATURES = bootstrapFeatures(featBaseUrl());
 /** Test hook: swap the baked-in bootstrap rows. */
 export function overrideBootstrapFeatures(rows: FeatureConfig[]) {
   BOOTSTRAP_FEATURES = rows;
+}
+
+/**
+ * The feat host (feat.twc1.net) is a cold app: after idle the first request burst can
+ * fail fast at connection level — script tags die, http-gate never loads, and apiFetch's
+ * gate wait expires with every boot request ungated (found live: the whole ~9-request
+ * boot burst hit a sleeping backend ungated because the gate bundle was late). This
+ * shared promise warms the host BEFORE any feature script is injected: poll
+ * /manifest.json (the cheap endpoint) every 1s until it answers ok, bounded at 30s.
+ * Always RESOLVES (a warm failure just means the scripts get their chance anyway) —
+ * one warm attempt per page, shared by all slots and the gate wait.
+ */
+export function featHostReady(): Promise<void> {
+  const base = featBaseUrl();
+  if (!base) return Promise.resolve();
+  if (!(featHostReady as unknown as { __promise?: Promise<void> }).__promise) {
+    (featHostReady as unknown as { __promise?: Promise<void> }).__promise = new Promise<void>(
+      (resolve) => {
+        const startedAt = Date.now();
+        const ping = () =>
+          fetch(`${base}/manifest.json`, { cache: 'no-store' }).then(
+            (r) => {
+              if (r.ok || Date.now() - startedAt > 30000) resolve();
+              else setTimeout(ping, 1000);
+            },
+            () => {
+              if (Date.now() - startedAt > 30000) resolve();
+              else setTimeout(ping, 1000);
+            },
+          );
+        ping();
+      },
+    );
+  }
+  return (featHostReady as unknown as { __promise?: Promise<void> }).__promise!;
 }
 
 // Module-level cache: N slots render on one page but the config must be fetched once.

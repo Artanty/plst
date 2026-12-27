@@ -11,6 +11,7 @@
  * Dev (local back): no 503s ever match, the gate is a no-op passthrough.
  */
 import { apiBase, featBaseUrl } from '../config';
+import { featHostReady } from './features';
 import { normalizeBase } from './http';
 
 /** Absolute URL of the app's own backend — the thing a 503 means is asleep. */
@@ -29,7 +30,7 @@ export function installFeatGateConfig(): void {
     // Both rules: while the snapdeploy container sleeps, simple GETs get a readable
     // 503, but our preflighted calls (x-user-id / content-type) die as network errors
     // because the sleeping edge does not answer CORS preflights — seen live in the
-    // plist.twc1.net HAR. http-gate v2 understands both.
+    // plist.twc1.net HAR. http-gate understands both.
     rules: [
       { on: 'ERROR', trigger: 503 },
       { on: 'NETWORK' },
@@ -37,6 +38,14 @@ export function installFeatGateConfig(): void {
     recovery: { event: 'wake-up', payload: { target: gateWakeTarget(), project: 'plst' } },
     // bus default is 5s; a snapdeploy cold start runs ~3 min — keep above wake-up's budget
     timeoutMs: 200000,
+    // http-gate v3: ONE cheap /healthz probe before the app's first product request.
+    // The sleeping edge answers a simple GET with a readable 503 in ~50ms, so the
+    // boot burst (users/me/albums/songs… ~9 GETs) is held and the wake episode starts
+    // BEFORE any of them is sent, instead of every one timing out first (found live:
+    // the whole burst hit the sleeping container ungated while the gate bundle was
+    // still loading). Same-origin dev resolves to '/healthz' — the dev proxy answers
+    // 404, a non-matching failure: held requests release immediately, no wake.
+    preflight: { url: `${normalizeBase(apiBase())}/healthz`, timeoutMs: 8000 },
   };
 }
 
@@ -44,20 +53,25 @@ export function installFeatGateConfig(): void {
  * apiFetch waits on this before its FIRST request: the app's boot fetches race the
  * app-infra script loads, and a 503 that slips past before http-gate exists is a dead
  * user-visible error for no reason (found live: /api/users failed while the gate was
- * still loading). Bounded at 3s; without FEAT_BACK_URL (dev/tests) it resolves at once.
+ * still loading — and later, the WHOLE boot burst went out ungated because the 3s cap
+ * expired while the cold feat host was still warming). The wait is now warm-aware:
+ * FeatureSlot polls the feat host's /manifest.json until it answers (bounded 30s)
+ * before injecting scripts, so after the warm resolves the gate arrives within a short
+ * grace; if the host never warms, we stop waiting and the requests go out ungated
+ * exactly like before. Without FEAT_BACK_URL (dev/tests) it resolves at once.
  */
 let gateReady: Promise<void> | null = null;
 
 export function waitForFeatGate(): Promise<void> {
   if (window.featGate || !featBaseUrl()) return Promise.resolve();
   if (!gateReady) {
-    gateReady = new Promise((resolve) => {
-      const started = Date.now();
-      (function poll() {
-        if (window.featGate || Date.now() - started > 3000) return resolve();
-        setTimeout(poll, 50);
-      })();
-    });
+    gateReady = (async () => {
+      await featHostReady(); // bounded 30s, always resolves
+      const grace = Date.now() + 3000; // scripts inject right after the warm
+      while (!window.featGate && Date.now() < grace) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    })();
   }
   return gateReady;
 }
