@@ -8,6 +8,7 @@ import uuid
 
 import pytest
 
+from conftest import AU_TEST_ORIGIN, au_token, auth
 from library.keys import song_dedup_key
 
 TRACKS = [
@@ -299,7 +300,7 @@ def test_empty_genre_list_still_queryable(library):
 
 
 def test_http_users_route(client):
-    res = client.get("/api/library/users", headers={"x-user-id": "1"})
+    res = client.get("/api/library/users", headers=auth(1))
     assert res.status_code == 200
     body = res.get_json()
     names = {u["username"] for u in body["users"]}
@@ -314,7 +315,7 @@ def test_http_scan_route_counts_and_pending(client, library):
     )
     pending_before = library.pending_import_count(1)
     res = client.post(
-        "/api/library/scan", json={"tracks": TRACKS, "label": "http scan"}, headers={"x-user-id": "1"}
+        "/api/library/scan", json={"tracks": TRACKS, "label": "http scan"}, headers=auth(1)
     )
     assert res.status_code == 200
     body = res.get_json()
@@ -327,7 +328,7 @@ def test_http_scan_route_counts_and_pending(client, library):
     assert body["pendingImports"] == pending_before + 1
 
     # The same scan again: zero new songs, dupCount 3.
-    res2 = client.post("/api/library/scan", json={"tracks": TRACKS}, headers={"x-user-id": "1"})
+    res2 = client.post("/api/library/scan", json={"tracks": TRACKS}, headers=auth(1))
     assert res2.status_code == 200
     assert res2.get_json()["newCount"] == 0
     assert res2.get_json()["dupCount"] == 3
@@ -335,32 +336,38 @@ def test_http_scan_route_counts_and_pending(client, library):
 
 
 def test_http_scan_errors_are_text_plain(client):
-    # No header, no userId in body.
+    # No token → the auth guard's 401 before any scan logic runs.
     res = client.post("/api/library/scan", json={"tracks": TRACKS})
-    assert res.status_code == 400
+    assert res.status_code == 401
     assert res.content_type.startswith("text/plain")
-    assert res.data == b"userId must be a positive integer"
+    assert res.data == b"auth required"
 
-    # Unknown user.
-    res = client.post("/api/library/scan", json={"tracks": TRACKS}, headers={"x-user-id": "999"})
-    assert res.status_code == 404
-    assert res.data == b"no user with id 999"
+    # A token for an au id with NO local row JIT-provisions one (the old 404 "unknown user"
+    # is gone — every valid au account is a user from its first request). AU_URL unset in
+    # tests → the placeholder name path, no network.
+    fresh_au = 987_654
+    res = client.post("/api/library/scan", json={"tracks": TRACKS},
+                      headers={"Authorization": f"Bearer {au_token(fresh_au)}"})
+    assert res.status_code == 200
+    jit = client.get("/api/library/me", headers={"Authorization": f"Bearer {au_token(fresh_au)}"})
+    assert jit.status_code == 200
+    assert jit.get_json()["user"]["username"] == f"au-{fresh_au}"
 
     # All rows missing a title.
     res = client.post("/api/library/scan", json={"tracks": [{"title": ""}, {"artists": ["X"]}]},
-                      headers={"x-user-id": "1"})
+                      headers=auth(1))
     assert res.status_code == 400
     assert res.data == b"no usable rows: 2 in, all missing a title (2 skipped)"
 
     # Body that is not {tracks: [...]}.
-    res = client.post("/api/library/scan", json={"nope": 1}, headers={"x-user-id": "1"})
+    res = client.post("/api/library/scan", json={"nope": 1}, headers=auth(1))
     assert res.status_code == 400
     assert res.data == b"expected {tracks: [...]}"
 
 
 def test_http_songs_route_shape(client, library):
     library.import_scan(1, TRACKS)
-    res = client.get("/api/library/songs?q=roxanne", headers={"x-user-id": "1"})
+    res = client.get("/api/library/songs?q=roxanne", headers=auth(1))
     assert res.status_code == 200
     body = res.get_json()
     assert set(body) == {"total", "limit", "offset", "songs"}
@@ -371,22 +378,32 @@ def test_http_songs_route_shape(client, library):
     assert song["genres"] == []
     assert song["album_title"] == "Outlandos"
 
-    # Missing viewer header on a route that needs one.
+    # The auth contract: no token → 401 text/plain "auth required" (the readable refusal;
+    # the old x-user-id 400 is gone with the header itself).
     res = client.get("/api/library/songs")
-    assert res.status_code == 400
+    assert res.status_code == 401
     assert res.content_type.startswith("text/plain")
-    assert res.data == b"x-user-id header must be a positive integer (there is no login yet)"
+    assert res.data == b"auth required"
+
+    # A garbage token is indistinguishable from none: 401, never a leaky 500.
+    res = client.get("/api/library/songs", headers={"Authorization": "Bearer not-a-jwt"})
+    assert res.status_code == 401
+    assert res.data == b"auth required"
+
+    # x-user-id is dead: the old identity header grants nothing anymore.
+    res = client.get("/api/library/songs", headers={"x-user-id": "1"})
+    assert res.status_code == 401
 
 
 def test_http_import_pending_and_detail_ownership(client, library):
-    res = client.post("/api/library/scan", json={"tracks": TRACKS}, headers={"x-user-id": "1"})
+    res = client.post("/api/library/scan", json={"tracks": TRACKS}, headers=auth(1))
     import_id = res.get_json()["importId"]
 
-    listing = client.get("/api/library/imports/pending", headers={"x-user-id": "1"})
+    listing = client.get("/api/library/imports/pending", headers=auth(1))
     assert listing.status_code == 200
     assert any(i["id"] == import_id for i in listing.get_json()["imports"])
 
-    detail = client.get(f"/api/library/imports/{import_id}", headers={"x-user-id": "1"})
+    detail = client.get(f"/api/library/imports/{import_id}", headers=auth(1))
     assert detail.status_code == 200
     body = detail.get_json()
     assert set(body) == {"import", "tracks"}
@@ -394,7 +411,7 @@ def test_http_import_pending_and_detail_ownership(client, library):
     assert all("isNew" in t and "artists" in t for t in body["tracks"])
 
     # Someone else's import: 404 (not 403) — owner-only queue, sequential guessable ids.
-    foreign = client.get(f"/api/library/imports/{import_id}", headers={"x-user-id": "2"})
+    foreign = client.get(f"/api/library/imports/{import_id}", headers=auth(2))
     assert foreign.status_code == 404
     assert foreign.content_type.startswith("text/plain")
     assert foreign.data == b"import not found"
@@ -407,13 +424,13 @@ def test_http_import_to_playlist_and_delete_owner_only(client, library):
         for t in TRACKS
     ]
     pending_before = library.pending_import_count(1)
-    res = client.post("/api/library/scan", json={"tracks": tracks}, headers={"x-user-id": "1"})
+    res = client.post("/api/library/scan", json={"tracks": tracks}, headers=auth(1))
     import_id = res.get_json()["importId"]
 
     pending_before = library.pending_import_count(1)
 
     made = client.post(f"/api/library/imports/{import_id}/playlist",
-                       json={"name": _uniq("Http import playlist")}, headers={"x-user-id": "1"})
+                       json={"name": _uniq("Http import playlist")}, headers=auth(1))
     assert made.status_code == 200
     body = made.get_json()
     assert set(body) == {"playlistId", "importId", "trackCount"}
@@ -425,11 +442,11 @@ def test_http_import_to_playlist_and_delete_owner_only(client, library):
     assert library.pending_import_count(1) == pending_before - 1
 
     # Only the owner deletes: user 2 is not even a viewer here.
-    denied = client.delete(f"/api/library/playlists/{playlist_id}", headers={"x-user-id": "2"})
+    denied = client.delete(f"/api/library/playlists/{playlist_id}", headers=auth(2))
     assert denied.status_code == 403
     assert denied.data == b"only the owner can delete this playlist"
 
-    deleted = client.delete(f"/api/library/playlists/{playlist_id}", headers={"x-user-id": "1"})
+    deleted = client.delete(f"/api/library/playlists/{playlist_id}", headers=auth(1))
     assert deleted.status_code == 200
     assert deleted.get_json() == {"ok": True, "deletedPlaylist": playlist_id}
     assert library.get_playlist(playlist_id) is None
@@ -440,37 +457,37 @@ def test_http_share_route_and_notifications(client, library):
 
     # Non-owner cannot share.
     forbidden = client.post(f"/api/library/playlists/{playlist_id}/share",
-                            json={"userId": 2, "canEdit": True}, headers={"x-user-id": "2"})
+                            json={"userId": 2, "canEdit": True}, headers=auth(2))
     assert forbidden.status_code == 403
     assert forbidden.data == b"only the owner can share this playlist"
 
     ok = client.post(f"/api/library/playlists/{playlist_id}/share",
-                     json={"userId": 2, "canEdit": True}, headers={"x-user-id": "1"})
+                     json={"userId": 2, "canEdit": True}, headers=auth(1))
     assert ok.status_code == 200
     body = ok.get_json()
     assert body == {"playlistId": playlist_id,
                     "sharedWith": {"id": 2, "username": "zaur"}, "canEdit": True}
 
-    playlists = client.get("/api/library/playlists", headers={"x-user-id": "2"}).get_json()
+    playlists = client.get("/api/library/playlists", headers=auth(2)).get_json()
     mine = [p for p in playlists["shared"] if p["id"] == playlist_id]
     assert len(mine) == 1 and mine[0]["can_edit"] is True and mine[0]["shared_with_me"] is True
 
-    notif = client.get("/api/library/notifications", headers={"x-user-id": "2"}).get_json()
+    notif = client.get("/api/library/notifications", headers=auth(2)).get_json()
     assert set(notif) == {"notifications", "unread", "pendingImports"}
     assert any(n["type"] == "playlist_shared" and n["playlist_id"] == playlist_id
                for n in notif["notifications"])
 
     # Unshare: notify + gone from the recipient's shared list.
-    unshare = client.delete(f"/api/library/playlists/{playlist_id}/share/2", headers={"x-user-id": "1"})
+    unshare = client.delete(f"/api/library/playlists/{playlist_id}/share/2", headers=auth(1))
     assert unshare.status_code == 200
     assert unshare.get_json() == {"ok": True}
-    after = [p for p in client.get("/api/library/playlists", headers={"x-user-id": "2"}).get_json()["shared"]
+    after = [p for p in client.get("/api/library/playlists", headers=auth(2)).get_json()["shared"]
              if p["id"] == playlist_id]
     assert after == []
 
 
 def test_http_me_endpoint(client, library):
-    me = client.get("/api/library/me", headers={"x-user-id": "1"})
+    me = client.get("/api/library/me", headers=auth(1))
     assert me.status_code == 200
     body = me.get_json()
     assert set(body) == {"user", "pendingImports", "unreadNotifications", "myPlaylists",
@@ -482,7 +499,7 @@ def test_bootstrap_returns_each_endpoint_body_verbatim(client):
     """The one boot request (2026-12-27): every section must be the EXACT body its separate
     endpoint returns, so the client seeds its resources 1:1 and falls back to the separate
     endpoints whenever a section is absent. Any drift here breaks the app's boot silently."""
-    headers = {"x-user-id": "1"}
+    headers = auth(1)
     boot = client.get("/api/library/bootstrap?limit=50&offset=0", headers=headers)
     assert boot.status_code == 200
     sections = boot.get_json()
@@ -503,5 +520,29 @@ def test_bootstrap_returns_each_endpoint_body_verbatim(client):
         assert separate.status_code == 200, path
         assert sections[section] == separate.get_json(), f"bootstrap[{section}] drifted from {path}"
 
-    # Same auth contract as every per-user endpoint: no x-user-id -> the readable 400.
-    assert client.get("/api/library/bootstrap").status_code == 400
+    # Same auth contract as every per-user endpoint: no token -> 401.
+    assert client.get("/api/library/bootstrap").status_code == 401
+
+
+def test_http_auth_token_claims(client, monkeypatch):
+    """hostOrigin: present-but-unchecked by default; enforced (cross-host replay guard) when
+    PRJ_PLST_AU_ORIGIN is set. healthz stays public — it is what the wake probes hit."""
+    import config
+
+    # healthz is exempt: no token needed.
+    assert client.get("/api/library/healthz").status_code == 200
+
+    # Signed with the WRONG secret: rejected even though the claims look right.
+    bad = au_token(100_001, secret="not-the-secret")
+    res = client.get("/api/library/songs", headers={"Authorization": f"Bearer {bad}"})
+    assert res.status_code == 401
+
+    # hostOrigin mismatch with AU_ORIGIN configured → replay guard fires.
+    monkeypatch.setattr(config, "AU_ORIGIN", "https://plst.example")
+    res = client.get("/api/library/songs", headers=auth(1))
+    assert res.status_code == 401
+    ok = client.get(
+        "/api/library/songs",
+        headers={"Authorization": f"Bearer {au_token(100_001, host_origin='https://plst.example')}"},
+    )
+    assert ok.status_code == 200

@@ -68,6 +68,44 @@ class LibraryStore:
             return None
         return self.db.fetchone("SELECT id, username, display_name FROM users WHERE id = %(id)s", {"id": user_id})
 
+    def get_user_by_au(self, au_user_id):
+        """Resolve an au account (JWT `id` claim) to its local users row."""
+        if not isinstance(au_user_id, int) or isinstance(au_user_id, bool) or au_user_id <= 0:
+            return None
+        return self.db.fetchone(
+            "SELECT id, username, display_name FROM users WHERE au_user_id = %(a)s", {"a": au_user_id}
+        )
+
+    def ensure_au_user(self, au_user_id, username, display_name):
+        """JIT-provision (or refresh the display name of) the users row behind an au account.
+
+        The au_user_id UNIQUE key makes this a race-free upsert: two concurrent first requests
+        for the same au id land as one row, the loser folding into the UPDATE arm.
+        """
+        row = self.get_user_by_au(au_user_id)
+        if row:
+            return row
+        self.db.execute(
+            "INSERT INTO users (au_user_id, username, display_name, created_at)"
+            " VALUES (%(a)s,%(u)s,%(d)s,%(c)s)"
+            " ON DUPLICATE KEY UPDATE display_name = VALUES(display_name)",
+            {"a": au_user_id, "u": username, "d": display_name, "c": now()},
+        )
+        row = self.get_user_by_au(au_user_id)
+        if not row:
+            # The upsert folded into a USERNAME collision (uq_users_username fired, not
+            # uq_users_au) — the name is taken by an unrelated row. Fall back to the
+            # placeholder name, which is unique by construction.
+            self.db.execute(
+                "INSERT INTO users (au_user_id, username, display_name, created_at)"
+                " VALUES (%(a)s,%(u)s,%(d)s,%(c)s)"
+                " ON DUPLICATE KEY UPDATE display_name = VALUES(display_name)",
+                {"a": au_user_id, "u": f"au-{au_user_id}", "d": display_name, "c": now()},
+            )
+            row = self.get_user_by_au(au_user_id)
+        logger.log("library: au user provisioned", {"auUserId": au_user_id, "id": row["id"] if row else None})
+        return row
+
     # ------------------------------------------------------------------- scan
 
     def import_scan(self, user_id, tracks, source_label=None, page_url=None):

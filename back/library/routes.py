@@ -4,9 +4,10 @@ Same routes, same status codes, same text/plain error bodies, same JSON shapes. 
 and `yandex_deps` are injected for tests (this machine cannot reach YouTube; the listen lookup
 must be testable without Yandex being reachable).
 """
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from config import settings  # noqa: F401 (parity: node imported settings for num()/clamps)
+from library.auth import install_library_auth
 from lib.ext_log import (  # vendored from feat (logging feature)
     MAX_ENTRIES_PER_REQUEST,
     ingest_ext_logs,
@@ -56,20 +57,21 @@ def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_
     search_track_dep = _search_fn(yandex_deps, "library.yandex.default_search_track")
     bp = Blueprint("library", __name__)
 
-    # ------------------------------------------------------------------ auth (one header)
+    # ------------------------------------------------------------- auth (au Bearer token)
+
+    # healthz stays public (it is what the wake/classify probes hit); everything else
+    # behind the token guard. resolve_viewer JIT-provisions the local users row.
+    install_library_auth(
+        bp, store, exempt_paths=(f"{LIBRARY_PREFIX}/healthz",)
+    )
 
     def viewer():
-        raw = request.headers.get("x-user-id")
-        try:
-            user_id = int(raw) if raw is not None and str(raw).strip() != "" else None
-        except ValueError:
-            user_id = None
-        if user_id is None or user_id <= 0:
-            raise HttpError(400, "x-user-id header must be a positive integer (there is no login yet)")
-        user = store.get_user(user_id)
-        if not user:
-            raise HttpError(404, f"no user with id {user_id}")
-        return {"id": user["id"], "username": user["username"], "display_name": user["display_name"]}
+        # The auth middleware resolved the token before any route ran; a missing viewer
+        # here means the route was reached without it (impossible for blueprint routes).
+        me = getattr(g, "viewer", None)
+        if not me:
+            raise HttpError(401, "auth required")
+        return me
 
     # ------------------------------------------------------ permission rules (the only ones)
 
@@ -176,7 +178,7 @@ def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_
     def library_healthz():
         from library.genre import NULL_GENRE_PROVIDER
 
-        return jsonify({"ok": True, "genreProvider": NULL_GENRE_PROVIDER.name, "note": "no login yet: send x-user-id"})
+        return jsonify({"ok": True, "genreProvider": NULL_GENRE_PROVIDER.name, "note": "auth: au Bearer token required on every other route"})
 
     @bp.get(f"{LIBRARY_PREFIX}/users")
     def users():
@@ -204,16 +206,9 @@ def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_
         body = body_json()
         extension_id = body.get("extensionId")[:64] if isinstance(body.get("extensionId"), str) else None
 
-        # Prefer the header (consistent with every other route); the body field is for the
-        # extension, whose fetch calls have no header interceptor.
-        user_id = None
-        if request.headers.get("x-user-id") is not None:
-            user_id = viewer()["id"]
-        elif body.get("userId") is not None:
-            user_id = int_param(body.get("userId"), "userId")
-            # A stale extension user id is not a reason to drop the trace.
-            if not store.get_user(user_id):
-                user_id = None
+        # Identity is the token's (JIT-provisioned) user; the extension's fetch calls
+        # carry the same Authorization header through the auth card's wrapper.
+        user_id = viewer()["id"]
 
         if "entries" not in body:
             raise HttpError(400, "entries is required (array of {ts, level, scope, msg})")
@@ -275,9 +270,8 @@ def register_library_routes(app, store, match_deps=None, yandex_deps=None, poll_
     @bp.post(f"{LIBRARY_PREFIX}/scan")
     def scan():
         body = body_json()
-        header_id = request.headers.get("x-user-id")
-        header_user = viewer() if header_id is not None else None
-        user_id = int_param(header_user["id"] if header_user else body.get("userId"), "userId")
+        me = viewer()
+        user_id = me["id"]
         user = store.get_user(user_id)
         if not user:
             raise HttpError(404, f"no user with id {user_id}")

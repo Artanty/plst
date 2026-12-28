@@ -104,7 +104,8 @@ describe('LibraryApi youtube endpoints', () => {
     });
     const [url, init] = callsTo('export/youtube')[0];
     expect(url).toBe('/api/library/export/youtube?playlistId=3');
-    expect((init.headers as Record<string, string>)['x-user-id']).toBe('1');
+    // No x-user-id anymore — identity rides the au Bearer token (feat auth wrapper).
+    expect((init.headers as Record<string, string>)['x-user-id']).toBeUndefined();
   });
 
   it('serialises a multi-song export as songIds', async () => {
@@ -231,14 +232,14 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
 
   it('retries the ONE aggregate when the backend gives no reply — never fans the burst out blind', async () => {
     resetBootstrapForTests([0, 0]);
-    // The just-woken container: the aggregate (a PREFLIGHTED request, x-user-id header)
-    // dies as a network error twice while warming; the classify probe (a simple GET,
-    // no headers) reads a 503 each time — not a 4xx, so the retry loop continues —
-    // then the app behind the edge finishes warming and answers.
+    // The just-woken container: the aggregate (an apiFetch call — it always passes a
+    // headers object) dies as a network error twice while warming; the classify probe
+    // (raw fetch, no headers key) reads a 503 each time — not a 4xx, so the retry loop
+    // continues — then the app behind the edge finishes warming and answers.
     let gatedCalls = 0;
     fetchMock.mockImplementation((url: unknown, init?: RequestInit) => {
       if (String(url).includes('/bootstrap')) {
-        if ((init?.headers as Record<string, string> | undefined)?.['x-user-id']) {
+        if (init?.headers) {
           gatedCalls += 1;
           return gatedCalls <= 2
             ? Promise.reject(new TypeError('Failed to fetch'))
@@ -274,7 +275,7 @@ describe('LibraryApi boot bootstrap (the ONE start request)', () => {
     let classifyCalls = 0;
     fetchMock.mockImplementation((url: unknown, init?: RequestInit) => {
       if (String(url).includes('/bootstrap')) {
-        if ((init?.headers as Record<string, string> | undefined)?.['x-user-id']) {
+        if (init?.headers) {
           return Promise.reject(new TypeError('Failed to fetch')); // the preflight eaten
         }
         classifyCalls += 1;

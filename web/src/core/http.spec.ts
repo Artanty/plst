@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, errorText, normalizeBase } from './http';
+import { ApiError, apiFetch, authHeaderPrefixes, errorText, normalizeBase } from './http';
 
 const fetchMock = vi.fn();
 
@@ -25,20 +25,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('apiFetch — the x-user-id header', () => {
-  it('attaches the current user id to library calls', async () => {
+describe('apiFetch — identity headers (the auth round)', () => {
+  it('sends NO identity header — the au Bearer token is injected by the feat auth wrapper', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}));
     await apiFetch('/api/library/me', { userId: 1 });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/library/me');
-    expect((init.headers as Record<string, string>)['x-user-id']).toBe('1');
+    expect((init.headers as Record<string, string>)['x-user-id']).toBeUndefined();
+    expect((init.headers as Record<string, string>)['Authorization']).toBeUndefined();
   });
 
-  it('follows the user that is passed, so a mid-session switch is visible on the next request', async () => {
+  it('still sends no identity header on a user switch — identity is server-side now', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}));
     await apiFetch('/api/library/playlists', { userId: 2 });
     const headers = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
-    expect(headers['x-user-id']).toBe('2');
+    expect(headers['x-user-id']).toBeUndefined();
+    expect(headers['Authorization']).toBeUndefined();
   });
 
   it('leaves non-library requests alone — the plst pages must not get the header', async () => {
@@ -130,6 +132,14 @@ describe('errorText', () => {
     const long = 'x'.repeat(500);
     const shown = errorText(new ApiError(400, 'Bad Request', long));
     expect(shown).toBe(`${'x'.repeat(300)}…`);
+  });
+});
+
+describe('authHeaderPrefixes', () => {
+  it('covers the library API even with no au URL / BACK_URL baked (same-origin deploy)', () => {
+    // vitest empties the baked env rows: auBackUrl '' drops out, same-origin backend
+    // prefix-matches on the path.
+    expect(authHeaderPrefixes()).toBe('/api/library');
   });
 });
 

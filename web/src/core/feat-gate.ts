@@ -73,7 +73,7 @@ export function installFeatGateConfig(): void {
             // from the edge is a lie; found live, HARs 2026-12-27).
             target: gateWakeTarget(),
             project: 'plst',
-            probe: { path: '/healthz', method: 'GET', headers: { 'x-user-id': '1' } },
+            probe: { path: '/healthz', method: 'GET', headers: { 'x-plst-probe': '1' } },
           },
     },
     // bus default is 5s; a snapdeploy cold start runs ~3 min — keep above wake-up's budget

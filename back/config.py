@@ -73,6 +73,14 @@ settings = Settings(
     host=os.environ.get("HOST") or "0.0.0.0",
 )
 
+# Auth (au service) — the JWT secret is SHARED with au (au/back/utils/auth.ts reads
+# PRJ_AU_JWT_SECRET with the same fallback chain), so this back can validate tokens locally.
+# AU_URL is the profile endpoint base for JIT provisioning; unset → placeholder usernames.
+# AU_ORIGIN, when set, must match the token's hostOrigin claim (cross-host replay guard).
+AU_JWT_SECRET = _opt_v2("PRJ_AU_JWT_SECRET", "AU_JWT_SECRET")
+AU_URL = _opt_v2("PRJ_PLST_AU_URL", "AU_URL")
+AU_ORIGIN = _opt_v2("PRJ_PLST_AU_ORIGIN", "AU_ORIGIN")
+
 # The port the server listens on (node read it directly in server.ts; kept out of Settings for
 # parity with the node code's shape).
 PORT = int(os.environ.get("PORT") or 3218)

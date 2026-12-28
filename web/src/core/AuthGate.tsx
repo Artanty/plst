@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
-import { apiVersion, auBackUrl } from '../config';
+import { apiBase, apiVersion, auBackUrl } from '../config';
 import { FeatureSlot } from '../layout/FeatureSlot';
+import { authHeaderPrefixes } from './http';
 import { useAuthSession } from './auth-session';
 import { BOOTSTRAP_FEATURES } from './features';
 
@@ -43,10 +44,21 @@ function AuthScreen() {
           bootstrapOnly: the config fetch would fire the product boot pre-auth (found live
           in the 2026-12-28 HAR — /healthz + /bootstrap + /api/features left pre-sign-in). */}
       <FeatureSlot slot="app-infra" bootstrapOnly />
+      {/* The wake provider TOO (same attrs as Shell's app-init): a session flip between
+          this screen and the app must never leave the page without a wake-server —
+          found live 2026-12-28: the flip unmounted Shell mid-wake and the gate's bus
+          request dangled (wake-up v5.1 makes the episode survive, this keeps a live
+          element mounted as well). Manual mode: dormant, invisible, bus-only. */}
+      <FeatureSlot
+        slot="app-init"
+        attrs={{ target: apiBase() || window.location.origin, project: 'plst', manual: '' }}
+        bootstrapOnly
+      />
       {/* The same attrs Shell passes: au-back-url for the login/refresh calls, auto-header
-          so every post-auth product request carries the CURRENT token at SEND time.
+          so every post-auth product request carries the CURRENT token at SEND time — for
+          au's endpoints AND the plst backend (the back validates the token itself).
           bootstrapOnly for the same reason as above. */}
-      <FeatureSlot slot="auth" attrs={{ 'au-back-url': au, 'auto-header': au }} bootstrapOnly />
+      <FeatureSlot slot="auth" attrs={{ 'au-back-url': au, 'auto-header': authHeaderPrefixes() }} bootstrapOnly />
 
       {/* Version chrome is part of the BASIC pre-auth screen (the recipe): the user
           should see WHAT they are about to log into even before the app exists. Baked

@@ -114,7 +114,10 @@ def create_app(store=None, library=None, match_deps=None, yandex_deps=None, pipe
     def add_cors(response):
         response.headers["Access-Control-Allow-Origin"] = os.environ.get("ORIGIN", "*")
         response.headers["Access-Control-Allow-Methods"] = "GET,POST,PATCH,DELETE,OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "content-type,x-user-id"
+        # authorization: the library API now takes the au Bearer token. x-plst-probe: the
+        # feat-gate wake probe's PREFLIGHT-forcing header. x-user-id stays listed until
+        # the deployed web stops sending it (drop in a later cleanup).
+        response.headers["Access-Control-Allow-Headers"] = "content-type,authorization,x-plst-probe,x-user-id"
         return response
 
     @app.errorhandler(404)

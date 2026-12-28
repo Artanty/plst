@@ -6,3 +6,4 @@ rapidfuzz>=3.0
 requests>=2.31
 ytmusicapi>=1.8
 pytest>=8.0
+PyJWT>=2.8

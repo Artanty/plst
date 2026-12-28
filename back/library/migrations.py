@@ -8,6 +8,18 @@ USER_RENAMES = [
 
 def migrate_library_users(db) -> None:
     """Rename seeded users in place (keeps ids → playlists/shares stay attached). Idempotent."""
+    # auth round: users get linked to their au account (JWT `id` claim) — JIT-provisioned
+    # rows are keyed by it. Same information_schema guard as migrate_library_songs.
+    row = db.fetchone(
+        "SELECT COUNT(*) AS n FROM information_schema.COLUMNS"
+        " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'au_user_id'"
+    )
+    if not (row and row["n"] > 0):
+        db.execute(
+            "ALTER TABLE users ADD COLUMN au_user_id BIGINT UNSIGNED NULL AFTER id,"
+            " ADD UNIQUE KEY uq_users_au (au_user_id)"
+        )
+        logger.log("library: migration added users.au_user_id", {})
     for rename in USER_RENAMES:
         old = db.fetchone("SELECT id FROM users WHERE username=%(f)s LIMIT 1", {"f": rename["from"]})
         if not old:

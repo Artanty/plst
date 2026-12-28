@@ -7,10 +7,21 @@
  * dropdown — and the extension sends the identical header, so the browser and the scanner share
  * one server-side code path.
  */
-import { apiBase } from '../config';
+import { apiBase, auBackUrl } from '../config';
 import { waitForFeatGate } from './feat-gate';
 
 const LIBRARY_PREFIX = '/api/library';
+
+/**
+ * Comma list for the feat auth element's `auto-header` attr: Bearer injection must cover
+ * BOTH au's own endpoints (login/refresh) and the plst backend's library API — the back
+ * validates the au token itself now (auth round 2026-12-29). Same-origin deploys (BASE '')
+ * prefix-match on the path, absolute dev/prod BACK_URLs on the full origin.
+ */
+export function authHeaderPrefixes(): string {
+  const backend = normalizeBase(apiBase()) + LIBRARY_PREFIX;
+  return [auBackUrl(), backend].filter(Boolean).join(',');
+}
 
 /**
  * The mirror of the old vanilla app's `normalizeBase` (removed with web-vanilla/ on 2026-10-13): an absolute URL passes
@@ -41,7 +52,8 @@ export class ApiError extends Error {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
-  /** Current user; required for library calls, ignored for everything else. */
+  /** Current user; kept for web-side cache keys (useResource). NOT sent to the server —
+   * the backend resolves identity from the au Bearer token (authHeaderPrefixes wrapper). */
   userId?: number;
 }
 
@@ -63,10 +75,8 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   await waitForFeatGate();
 
   const headers: Record<string, string> = {};
-  if (path.startsWith(LIBRARY_PREFIX) && options.userId !== undefined) {
-    headers['x-user-id'] = String(options.userId);
-  }
-  // NOTE: no Authorization header here by design — the feat auth element's
+  // NOTE: no x-user-id anymore — the back ignores it; identity is the au token. And no
+  // Authorization header here by design — the feat auth element's
   // auto-header wrapper injects it at SEND time (below the http-gate), so gate
   // replays after a refresh carry the CURRENT token. Baking it into these headers
   // would replay stale (spec/auth.md, found live in the first E2E).
