@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AuthGate } from './core/AuthGate';
 import { LibraryApiProvider } from './core/library-api';
 import { SessionProvider } from './core/session';
 import { Loader } from './layout/Loader';
@@ -34,7 +35,8 @@ export function App() {
   return (
     <BrowserRouter>
       <SessionProvider>
-        <LibraryApiProvider>
+        <AuthGate>
+          <LibraryApiProvider>
           <DocumentTitle />
           <Shell>
             <Suspense fallback={<Loader label="loading the page…" />}>
@@ -50,7 +52,8 @@ export function App() {
               </Routes>
             </Suspense>
           </Shell>
-        </LibraryApiProvider>
+          </LibraryApiProvider>
+        </AuthGate>
       </SessionProvider>
     </BrowserRouter>
   );

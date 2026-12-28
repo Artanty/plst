@@ -45,7 +45,11 @@ export interface FeaturesConfig {
  *   (feat auth), 503/NETWORK keep the global wake-up.
  * - `auth` — the feat auth element (`<auth-login>`): login UI + session storage +
  *   the gate's 401 recovery provider. Its `au-back-url` attr (build-time, from
- *   PRJ_AU_BACK_URL) is passed by the FeatureSlot mount in Shell.
+ *   PRJ_AU_BACK_URL) is passed by the FeatureSlot mount in Shell. v2 also serves
+ *   `auth.signout`; the AuthGate (core/AuthGate.tsx) holds ALL project requests
+ *   until this element's session exists.
+ * - `auth-display` — v2's `<auth-user>`: signed-in name + sign-out control for the
+ *   header (Shell's auth-display slot).
  */
 export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
   featUrl = featUrl.replace(/\/+$/, '');
@@ -72,7 +76,17 @@ export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
       id: 'auth',
       element: 'auth-login',
       baseUrl: featUrl,
-      version: 'v1',
+      version: 'v2',
+      namespace: 'js-web',
+    },
+    // v2's second element: the signed-in display chrome (name + sign-out) for the
+    // header — renders nothing while signed out, so it is safe even pre-gate.
+    {
+      slot: 'auth-display',
+      id: 'auth',
+      element: 'auth-user',
+      baseUrl: featUrl,
+      version: 'v2',
       namespace: 'js-web',
     },
     row('bus', 'v1'),

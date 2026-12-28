@@ -133,7 +133,7 @@ describe('FeatureSlot', () => {
 });
 
 describe('bootstrap (pre-backend) slots', () => {
-  it('bootstrapFeatures builds app-init wake-up v5, the auth row + app-infra script-only rows', () => {
+  it('bootstrapFeatures builds app-init wake-up v5, the auth rows + app-infra script-only rows', () => {
     expect(bootstrapFeatures('')).toEqual([]);
     expect(bootstrapFeatures('https://feat.example//')).toEqual([
       {
@@ -149,7 +149,15 @@ describe('bootstrap (pre-backend) slots', () => {
         id: 'auth',
         element: 'auth-login',
         baseUrl: 'https://feat.example',
-        version: 'v1',
+        version: 'v2',
+        namespace: 'js-web',
+      },
+      {
+        slot: 'auth-display',
+        id: 'auth',
+        element: 'auth-user',
+        baseUrl: 'https://feat.example',
+        version: 'v2',
         namespace: 'js-web',
       },
       { slot: 'app-infra', id: 'bus', baseUrl: 'https://feat.example', version: 'v1', namespace: 'js-web' },

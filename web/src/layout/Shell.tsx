@@ -125,12 +125,16 @@ export function Shell({ children }: { children: ReactNode }) {
             apiFetch traffic, config in core/feat-gate.ts). */}
         <FeatureSlot slot="app-infra" />
 
-        {/* Login/session chrome (feat auth v1): renders the signed-in badge or the
-            login form, keeps tokens in localStorage, serves auth.session/auth.refresh
-            on the bus (the gate's 401 recovery). auto-header makes the element inject
+        {/* Login/session chrome (feat auth v2): renders the signed-in badge or the
+            login form, keeps tokens in localStorage, serves auth.session/auth.refresh/
+            auth.signout on the bus (the gate's 401 recovery). auto-header makes the element inject
             Authorization at SEND time (below the gate) — apiFetch must NOT set it
             itself or gate replays would carry a stale token (spec/auth.md). */}
         <FeatureSlot slot="auth" attrs={{ 'au-back-url': auBackUrl(), 'auto-header': auBackUrl() }} />
+
+        {/* auth v2's display element: signed-in name + sign-out (renders nothing while
+            signed out). The gate (core/AuthGate.tsx) keeps this whole header post-auth. */}
+        <FeatureSlot slot="auth-display" />
 
         {/* Remote feat web-component, mounted via the slot pattern: the features config
             (GET /api/features) decides what loads here; the attrs are build-time values. */}

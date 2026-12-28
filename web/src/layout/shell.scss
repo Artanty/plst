@@ -121,3 +121,12 @@
     }
   }
 }
+
+/* The pre-auth screen (core/AuthGate.tsx): the auth card ALONE, centered — no shell,
+   no routes, no project requests until sign-in flips the gate. */
+.auth-gate {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
