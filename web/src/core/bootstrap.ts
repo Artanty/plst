@@ -11,10 +11,16 @@
  * Each section is the EXACT body the separate endpoint returns (pinned by a backend parity
  * test), so seeding is a 1:1 mapping — no shape translation anywhere.
  */
-import { apiFetch, ApiError } from './http';
+import { apiBase } from '../config';
+import { apiFetch, ApiError, normalizeBase } from './http';
 
 const BASE = '/api/library';
 const BOOTSTRAP_PATH = `${BASE}/bootstrap?limit=50&offset=0`;
+// Same origin resolution as apiFetch (http.ts): a RELATIVE probe on a reverse-proxied
+// host hits the front web server, not the backend — found live 2026-12-28: nginx's own
+// 404 for /api/* (the VH host has no /api proxy rule) was misread as "backend answered
+// 4xx, it is up", releasing the nine separate requests against a SLEEPING backend.
+const BOOTSTRAP_URL = `${normalizeBase(apiBase())}${BOOTSTRAP_PATH}`;
 
 // The aggregate request is also the backend's readiness check: after a wake the edge
 // answers while the app behind it is still warming (found live, HARs 2026-12-27: HEAD /
@@ -59,7 +65,7 @@ export function bootstrapGaveUp(): boolean {
  */
 async function classifyBySimpleRequest(): Promise<boolean> {
   try {
-    const res = await fetch(BOOTSTRAP_PATH, { method: 'GET', cache: 'no-store' });
+    const res = await fetch(BOOTSTRAP_URL, { method: 'GET', cache: 'no-store' });
     return res.status >= 400 && res.status < 500;
   } catch {
     return false;

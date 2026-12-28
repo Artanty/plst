@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { auBackUrl } from '../config';
+import { apiVersion, auBackUrl } from '../config';
 import { FeatureSlot } from '../layout/FeatureSlot';
 import { useAuthSession } from './auth-session';
 import { BOOTSTRAP_FEATURES } from './features';
@@ -39,11 +39,23 @@ function AuthScreen() {
   return (
     <div className="auth-gate">
       {/* Script-only: bus (the auth element's transport), global-loading. http-gate is
-          included for free — it routes nothing until the first request, which is post-auth. */}
-      <FeatureSlot slot="app-infra" />
+          included for free — it routes nothing until the first request, which is post-auth.
+          bootstrapOnly: the config fetch would fire the product boot pre-auth (found live
+          in the 2026-12-28 HAR — /healthz + /bootstrap + /api/features left pre-sign-in). */}
+      <FeatureSlot slot="app-infra" bootstrapOnly />
       {/* The same attrs Shell passes: au-back-url for the login/refresh calls, auto-header
-          so every post-auth product request carries the CURRENT token at SEND time. */}
-      <FeatureSlot slot="auth" attrs={{ 'au-back-url': au, 'auto-header': au }} />
+          so every post-auth product request carries the CURRENT token at SEND time.
+          bootstrapOnly for the same reason as above. */}
+      <FeatureSlot slot="auth" attrs={{ 'au-back-url': au, 'auto-header': au }} bootstrapOnly />
+
+      {/* Version chrome is part of the BASIC pre-auth screen (the recipe): the user
+          should see WHAT they are about to log into even before the app exists. Baked
+          bootstrap row + bootstrapOnly — no config fetch, no backend. */}
+      <FeatureSlot
+        slot="app-version"
+        attrs={{ version: apiVersion(), project: 'plst', namespace: 'web' }}
+        bootstrapOnly
+      />
     </div>
   );
 }

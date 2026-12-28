@@ -59,12 +59,20 @@ export function FeatureSlot({
   slot,
   attrs,
   fallback = null,
+  bootstrapOnly = false,
 }: {
   slot: string;
   attrs?: Record<string, string>;
   fallback?: ReactNode;
+  /** Render ONLY the baked bootstrap rows and never touch the config fetch. The
+   *  AuthGate's pre-auth screen sets this: useFeaturesConfig → fetchFeaturesConfig
+   *  → primeBootstrap would fire the WHOLE product boot (bootstrap aggregate, gate
+   *  preflight, wake episode) while the user is still signed out — found live in the
+   *  plist.twc1.net HAR 2026-12-28: /healthz + /bootstrap + /api/features left the
+   *  browser pre-auth. Requires the slot to have baked rows (app-infra, auth). */
+  bootstrapOnly?: boolean;
 }) {
-  const config = useFeaturesConfig();
+  const config = bootstrapOnly ? undefined : useFeaturesConfig();
   // Bootstrap rows win their slot and never wait for the backend config — the whole
   // point is loading while the backend is still asleep. A slot may hold an ORDERED
   // LIST of features (know/feature-slots): every matching row loads; rows without an
@@ -79,8 +87,8 @@ export function FeatureSlot({
           (f) => f?.slot === slot,
         );
 
-  // Still loading the config only gates NON-bootstrap slots.
-  const waitingForConfig = config === null && bootstrap.length === 0;
+  // Still loading the config only gates NON-bootstrap slots (bootstrapOnly skips it).
+  const waitingForConfig = !bootstrapOnly && config === null && bootstrap.length === 0;
   if (waitingForConfig) return null;
 
   return (

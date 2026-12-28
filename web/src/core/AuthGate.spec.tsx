@@ -24,19 +24,36 @@ const AUTH_ROW: FeatureConfig = {
   version: 'v2',
   namespace: 'js-web',
 };
+const VERSION_ROW: FeatureConfig = {
+  slot: 'app-version',
+  id: 'version-display',
+  element: 'deploy-info',
+  baseUrl: 'https://feat.example',
+  version: 'v4',
+  namespace: 'js-web',
+};
 
 const CHILD = 'the app subtree';
 
 beforeEach(() => {
   localStorage.clear();
   fetchMock.mockReset();
+  // featHostReady probes the feat host's manifest before script injection — the slots
+  // on the gate screen ride it, so fetch must answer (the warm always resolves).
+  fetchMock.mockResolvedValue({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    text: async () => '{}',
+  } as unknown as Response);
   vi.stubGlobal('fetch', fetchMock);
   setAuBackUrlForTests('');
-  overrideBootstrapFeatures([AUTH_ROW]);
+  overrideBootstrapFeatures([AUTH_ROW, VERSION_ROW]);
 });
 
 afterEach(() => {
   cleanup(); // the gate's sign-out test flips state — a stale tree must not leak into the next one
+  document.head.replaceChildren(); // the version-bundle script must not leak into the next test
   vi.unstubAllGlobals();
   setAuBackUrlForTests(null);
 });
@@ -51,11 +68,27 @@ describe('AuthGate', () => {
     expect(screen.getByText(CHILD)).toBeDefined();
   });
 
-  it('auth active + signed out: the auth card alone — the app subtree never mounts', () => {
+  it('auth active + signed out: the auth card alone — the app subtree never mounts', async () => {
     setAuBackUrlForTests('http://au');
     const { container } = renderGate();
+    // Flush the async chains before asserting: the first version of this test passed
+    // while the gate screen's FeatureSlot smuggled useFeaturesConfig → primeBootstrap
+    // in — its fetch chain hadn't flushed when the (too early) zero-fetch assertion ran
+    // (found live in the plist.twc1.net HAR 2026-12-28: /bootstrap + /api/features +
+    // /healthz all left the browser pre-auth).
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
     expect(screen.queryByText(CHILD)).toBeNull();
     expect(container.querySelector('.auth-gate')).not.toBeNull();
+    // The version chrome is part of the BASIC pre-auth screen: the deploy-info bundle
+    // loads from the FEAT host (never the project backend) even before sign-in.
+    await vi.waitFor(() => {
+      const srcs = [...document.head.querySelectorAll('script')].map((s) =>
+        s.getAttribute('src'),
+      );
+      expect(srcs).toContain('https://feat.example/version-display/v4/js-web/');
+    });
     // ZERO product requests pre-auth: no wake, no boot aggregate, no /api/features.
     // (The only fetches allowed are the feat host's own manifest warm — never /api/.)
     expect(productCalls()).toHaveLength(0);

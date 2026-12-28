@@ -89,6 +89,19 @@ export function bootstrapFeatures(featUrl: string): FeatureConfig[] {
       version: 'v2',
       namespace: 'js-web',
     },
+    // Version chrome (deploy-info) is a BASIC pre-auth screen element (the auth
+    // gating recipe): it must render on the gate screen, where the config fetch
+    // is banned — so the row is baked here, mirroring the backend's
+    // features_payload() exactly (version-display v4). Baked rows win the slot,
+    // so Shell renders the same element either way.
+    {
+      slot: 'app-version',
+      id: 'version-display',
+      element: 'deploy-info',
+      baseUrl: featUrl,
+      version: 'v4',
+      namespace: 'js-web',
+    },
     row('bus', 'v1'),
     row('global-loading', 'v1'),
     row('http-gate', 'v4'),

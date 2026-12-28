@@ -136,8 +136,9 @@ export function Shell({ children }: { children: ReactNode }) {
             signed out). The gate (core/AuthGate.tsx) keeps this whole header post-auth. */}
         <FeatureSlot slot="auth-display" />
 
-        {/* Remote feat web-component, mounted via the slot pattern: the features config
-            (GET /api/features) decides what loads here; the attrs are build-time values. */}
+        {/* Version chrome. The BAKED bootstrap row wins this slot (it must also render
+            on the AuthGate's pre-auth screen, where the config fetch is banned) and pins
+            the same version-display v4 the backend's features payload serves. */}
         <FeatureSlot slot="app-version" attrs={{ version: apiVersion(), project: 'plst', namespace: 'web' }} />
       </header>
 

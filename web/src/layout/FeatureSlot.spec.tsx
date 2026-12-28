@@ -160,6 +160,14 @@ describe('bootstrap (pre-backend) slots', () => {
         version: 'v2',
         namespace: 'js-web',
       },
+      {
+        slot: 'app-version',
+        id: 'version-display',
+        element: 'deploy-info',
+        baseUrl: 'https://feat.example',
+        version: 'v4',
+        namespace: 'js-web',
+      },
       { slot: 'app-infra', id: 'bus', baseUrl: 'https://feat.example', version: 'v1', namespace: 'js-web' },
       { slot: 'app-infra', id: 'global-loading', baseUrl: 'https://feat.example', version: 'v1', namespace: 'js-web' },
       { slot: 'app-infra', id: 'http-gate', baseUrl: 'https://feat.example', version: 'v4', namespace: 'js-web' },
@@ -213,14 +221,16 @@ describe('bootstrap (pre-backend) slots', () => {
   });
 
   it("a backend row still governs slots the bootstrap doesn't cover", async () => {
+    // app-version IS a bootstrap slot now (it renders on the AuthGate's pre-auth
+    // screen), so the backend-governed example is the plain 'elsewhere' slot.
     stubFetch();
     overrideBootstrapFeatures(bootstrapFeatures('https://feat.example'));
-    const { container } = mount(<FeatureSlot slot="app-version" />);
+    const { container } = mount(<FeatureSlot slot="elsewhere" />);
     await vi.waitFor(() => expect(injectedScripts()).toHaveLength(1));
     expect(injectedScripts()[0].getAttribute('src')).toBe(
-      'https://feat.example/version-display/v3/js-web/',
+      'https://feat.example/other/v1/js-web/',
     );
     injectedScripts()[0].dispatchEvent(new Event('load'));
-    await vi.waitFor(() => expect(container.querySelector('deploy-info')).not.toBeNull());
+    await vi.waitFor(() => expect(container.querySelector('other-el')).not.toBeNull());
   });
 });
